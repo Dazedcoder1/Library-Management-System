@@ -20,6 +20,15 @@ import type {
   Role,
   Settings,
   User,
+  ActivityEntry,
+  AdminOverview,
+  AdminReview,
+  BookText,
+  BulkAction,
+  BulkResult,
+  Reading,
+  ReadingStats,
+  TextStoreStatus,
   UserStatus,
 } from './types'
 
@@ -135,6 +144,34 @@ export const notificationsApi = {
 
 export const dashboardApi = {
   get: () => http.get<Dashboard>('/dashboard'),
+}
+
+export const readingApi = {
+  text: (bookId: number) => http.get<BookText>(`/books/${bookId}/text`),
+  save: (bookId: number, body: { position: number; percent: number }) => http.put<Reading>(`/me/reading/${bookId}`, body),
+  remove: (bookId: number) => http.del(`/me/reading/${bookId}`),
+  mine: () => http.get<Reading[]>('/me/reading'),
+  stats: () => http.get<ReadingStats>('/me/stats'),
+  setGoal: (goal: number | null) => http.put<ReadingStats>('/me/goal', { goal }),
+  favorites: () => http.get<BookSummary[]>('/me/favorites'),
+  favorite: (bookId: number, on: boolean) =>
+    on ? http.put<void>(`/books/${bookId}/favorite`) : http.del(`/books/${bookId}/favorite`),
+}
+
+export const adminApi = {
+  overview: () => http.get<AdminOverview>('/admin/overview'),
+  activity: (query: { q?: string; action?: string; page?: number; size?: number }) =>
+    http.get<Page<ActivityEntry>>('/admin/activity', query),
+  actions: () => http.get<string[]>('/admin/activity/actions'),
+  reviews: (query: { q?: string; rating?: number; page?: number; size?: number }) =>
+    http.get<Page<AdminReview>>('/admin/reviews', query),
+  resetPassword: (userId: number, newPassword: string) =>
+    http.post<void>(`/admin/users/${userId}/password`, { newPassword }),
+  bulk: (body: { ids: number[]; action: BulkAction; genre?: string }) => http.post<BulkResult>('/admin/books/bulk', body),
+  importGutenberg: (gutenbergId: number, copies: number) =>
+    http.post<BookDetail>('/admin/gutenberg', { gutenbergId, copies }),
+  texts: () => http.get<TextStoreStatus>('/admin/texts'),
+  storeTexts: (limit: number) => http.post<TextStoreStatus>('/admin/texts', { limit }),
 }
 
 export const settingsApi = {

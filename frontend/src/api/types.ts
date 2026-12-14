@@ -131,6 +131,9 @@ export interface BookDetail extends BookSummary {
   myLoan: Loan | null
   myReview: Review | null
   readUrl: string | null
+  readable: boolean
+  favorite: boolean
+  myProgress: number | null
 }
 
 export interface BookRequest {
@@ -226,6 +229,90 @@ export interface Settings {
   lostItemFee: number
   holdPickupDays: number
   fineBlockThreshold: number
+  announcement?: string | null
+  allowRegistration?: boolean
+  readerEnabled?: boolean
+}
+
+export interface Chapter {
+  title: string
+  offset: number
+}
+
+export interface BookText {
+  bookId: number
+  title: string
+  authors: string
+  text: string
+  chapters: Chapter[]
+  sourceUrl: string
+}
+
+export interface Reading {
+  bookId: number
+  title: string
+  authors: string
+  coverUrl: string | null
+  genre: string | null
+  position: number
+  percent: number
+  startedAt: string
+  updatedAt: string
+  finishedAt: string | null
+}
+
+export interface ReadingStats {
+  readingGoal: number | null
+  finishedThisYear: number
+  finishedTotal: number
+  inProgress: number
+  saved: number
+}
+
+export interface AdminOverview {
+  users: { total: number; admins: number; librarians: number; members: number; suspended: number }
+  books: { titles: number; copies: number; freeBooks: number; textsStored: number }
+  reading: { readers: number; booksStarted: number; booksFinished: number }
+  reviews: number
+  signupsByDay: { date: string; count: number }[]
+  mostRead: { bookId: number; title: string; authors: string; coverUrl: string | null; readers: number }[]
+}
+
+export interface ActivityEntry {
+  id: number
+  actorName: string
+  action: string
+  details: string
+  createdAt: string
+}
+
+export interface AdminReview {
+  id: number
+  bookId: number
+  bookTitle: string
+  memberId: number
+  memberName: string
+  rating: number
+  comment: string | null
+  createdAt: string
+}
+
+export type BulkAction = 'DELETE' | 'SET_GENRE' | 'ADD_COPY'
+
+export interface BulkResult {
+  done: number
+  skipped: number
+  errors: string[]
+}
+
+export interface TextStoreStatus {
+  freeBooks: number
+  stored: number
+  running: boolean
+  queued: number
+  done: number
+  failed: number
+  lastError: string | null
 }
 
 export interface ImportResult {

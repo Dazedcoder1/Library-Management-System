@@ -1,12 +1,14 @@
 import { useState, type FormEvent } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { useAuth } from '../hooks/auth'
+import { useSettings } from '../hooks/settings'
 import { ApiError, errorMessage } from '../api/client'
 import { Button, Field, Input } from '../components/ui'
 import { AuthShell } from './AuthShell'
 
 export function RegisterPage() {
   const { register, user, loading } = useAuth()
+  const { allowRegistration, libraryName } = useSettings()
   const navigate = useNavigate()
   const [form, setForm] = useState({ fullName: '', email: '', phone: '', password: '' })
   const [busy, setBusy] = useState(false)
@@ -55,6 +57,11 @@ export function RegisterPage() {
         </>
       }
     >
+      {allowRegistration === false ? (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+          New sign-ups are closed right now. Please ask {libraryName} for an account.
+        </div>
+      ) : (
       <form onSubmit={submit} className="space-y-4" noValidate>
         {error && (
           <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
@@ -79,6 +86,7 @@ export function RegisterPage() {
           Create account
         </Button>
       </form>
+      )}
     </AuthShell>
   )
 }

@@ -11,6 +11,13 @@ import java.util.List;
 
 public interface BookRepository extends JpaRepository<Book, Long>, JpaSpecificationExecutor<Book> {
     boolean existsByIsbn(String isbn);
+    boolean existsByReadUrl(String readUrl);
+
+    @Query("select b.id from Book b where b.readUrl like 'https://www.gutenberg.org/ebooks/%' "
+            + "and not exists (select t.bookId from BookText t where t.bookId = b.id) "
+            + "order by b.loanCount desc, b.ratingCount desc, b.id")
+    List<Long> freeBooksWithoutText(Pageable pageable);
+    long countByReadUrlStartingWith(String prefix);
 
     @Query("select b.genre, count(b) from Book b where b.genre is not null group by b.genre order by count(b) desc")
     List<Object[]> countByGenre();

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { BookOpen, ChevronDown, LogIn, LogOut, Menu, Monitor, Moon, Search, Sun, UserRound, X } from 'lucide-react'
+import { BookOpen, ChevronDown, LogIn, LogOut, Megaphone, Menu, Monitor, Moon, Search, Sun, UserRound, X } from 'lucide-react'
 import { useAuth } from '../hooks/auth'
 import { useSettings } from '../hooks/settings'
 import { useTheme, type ThemeChoice } from '../hooks/theme'
@@ -182,6 +182,30 @@ function UserMenu() {
   )
 }
 
+function Announcement() {
+  const { announcement } = useSettings()
+  const [hidden, setHidden] = useState<string | null>(() => sessionStorage.getItem('shelfwise.announcement.hidden'))
+  const text = announcement?.trim()
+  if (!text || hidden === text) return null
+  return (
+    <div className="animate-slide-down flex items-start gap-3 border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-900 sm:px-6 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-100">
+      <Megaphone className="mt-0.5 size-4 shrink-0" />
+      <p className="flex-1 whitespace-pre-line">{text}</p>
+      <button
+        type="button"
+        onClick={() => {
+          sessionStorage.setItem('shelfwise.announcement.hidden', text)
+          setHidden(text)
+        }}
+        className="rounded p-0.5 text-amber-700 hover:bg-amber-100 dark:text-amber-200 dark:hover:bg-amber-500/20"
+        aria-label="Hide announcement"
+      >
+        <X className="size-4" />
+      </button>
+    </div>
+  )
+}
+
 export function Layout() {
   const { user, isStaff } = useAuth()
   const [drawer, setDrawer] = useState(false)
@@ -267,8 +291,11 @@ export function Layout() {
           </div>
         </header>
 
+        <Announcement />
         <main className="mx-auto w-full max-w-7xl px-4 pb-28 pt-6 sm:px-6 lg:px-8 lg:pb-12">
-          <Outlet />
+          <div key={location.pathname} className="animate-page-in">
+            <Outlet />
+          </div>
         </main>
       </div>
 

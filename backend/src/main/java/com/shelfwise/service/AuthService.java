@@ -20,9 +20,11 @@ public class AuthService {
     private final TokenService tokens;
     private final DtoMapper mapper;
     private final ActivityService activity;
+    private final SettingsService settings;
 
     public AuthService(UserRepository users, UserService userService, PasswordEncoder encoder, TokenService tokens,
-                       DtoMapper mapper, ActivityService activity) {
+                       DtoMapper mapper, ActivityService activity, SettingsService settings) {
+        this.settings = settings;
         this.users = users;
         this.userService = userService;
         this.encoder = encoder;
@@ -33,6 +35,9 @@ public class AuthService {
 
     @Transactional
     public AuthResponse register(RegisterRequest req) {
+        if (!settings.current().isAllowRegistration()) {
+            throw ApiException.forbidden("New sign-ups are closed. Ask the library for an account.");
+        }
         User u = userService.create(req.fullName(), req.email(), req.phone(), req.password(), Role.MEMBER);
         activity.record(u, "REGISTERED", "joined the library");
         return respond(u);

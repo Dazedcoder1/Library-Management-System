@@ -42,11 +42,16 @@ public class DataSeeder implements ApplicationRunner {
     private final ActivityRepository activities;
     private final TransactionTemplate tx;
     private final Clock clock;
+    private final ReadingProgressRepository progress;
+    private final FavoriteRepository favorites;
 
     public DataSeeder(AppProperties props, UserService userService, BookService bookService,
                       NotificationService notifications, UserRepository users, BookRepository books,
                       CopyRepository copies, LoanRepository loans, HoldRepository holds, FineRepository fines,
-                      ReviewRepository reviews, ActivityRepository activities, TransactionTemplate tx, Clock clock) {
+                      ReviewRepository reviews, ActivityRepository activities, TransactionTemplate tx, Clock clock,
+                      ReadingProgressRepository progress, FavoriteRepository favorites) {
+        this.progress = progress;
+        this.favorites = favorites;
         this.props = props;
         this.userService = userService;
         this.bookService = bookService;
@@ -91,9 +96,9 @@ public class DataSeeder implements ApplicationRunner {
             new SeedBook("9780141439518", "Pride and Prejudice", "Jane Austen", "Classics", 1813, "Penguin Classics", 480, "English", "romance", "Elizabeth Bennet and Mr Darcy misjudge each other, and slowly learn better."),
             new SeedBook("9780743273565", "The Great Gatsby", "F. Scott Fitzgerald", "Classics", 1925, "Scribner", 180, "English", "jazz age", "A mysterious millionaire throws lavish parties to win back a lost love."),
             new SeedBook("9780316769488", "The Catcher in the Rye", "J.D. Salinger", "Classics", 1951, "Little, Brown", 277, "English", "coming of age", "Holden Caulfield wanders New York for three days after leaving school."),
-            new SeedBook("9780812979657", "The God of Small Things", "Arundhati Roy", "Literary Fiction", 1997, "Random House", 333, "English", "india;family;booker prize", "Twins in Kerala live through a childhood shaped by family secrets and forbidden love."),
-            new SeedBook("9780812976533", "Midnight's Children", "Salman Rushdie", "Literary Fiction", 1981, "Random House", 536, "English", "india;magical realism;booker prize", "Born at the stroke of India's independence, Saleem Sinai is linked to every child born in that hour."),
-            new SeedBook("9781416562603", "The White Tiger", "Aravind Adiga", "Literary Fiction", 2008, "Free Press", 304, "English", "india;booker prize", "A driver from a poor village tells how he became an entrepreneur in Bangalore."),
+            new SeedBook("9780812979657", "The God of Small Things", "Arundhati Roy", "Fiction", 1997, "Random House", 333, "English", "india;family;booker prize", "Twins in Kerala live through a childhood shaped by family secrets and forbidden love."),
+            new SeedBook("9780812976533", "Midnight's Children", "Salman Rushdie", "Fiction", 1981, "Random House", 536, "English", "india;magical realism;booker prize", "Born at the stroke of India's independence, Saleem Sinai is linked to every child born in that hour."),
+            new SeedBook("9781416562603", "The White Tiger", "Aravind Adiga", "Fiction", 2008, "Free Press", 304, "English", "india;booker prize", "A driver from a poor village tells how he became an entrepreneur in Bangalore."),
             new SeedBook("9780062315007", "The Alchemist", "Paulo Coelho", "Fiction", 1988, "HarperOne", 208, "English", "journey;philosophy", "A shepherd boy travels from Spain to Egypt in search of treasure and his personal legend."),
             new SeedBook(null, "Godaan", "Munshi Premchand", "Classics", 1936, "Saraswati Press", 330, "Hindi", "india;village life", "A poor farmer's lifelong wish to own a cow, and the society that stands in his way."),
             new SeedBook("9788173711466", "Wings of Fire", "A.P.J. Abdul Kalam, Arun Tiwari", "Biography", 1999, "Universities Press", 196, "English", "india;science;inspiration", "The autobiography of the missile scientist who became India's President."),
@@ -103,8 +108,8 @@ public class DataSeeder implements ApplicationRunner {
             new SeedBook("9780062316097", "Sapiens", "Yuval Noah Harari", "History", 2015, "Harper", 464, "English", "humanity;anthropology", "How one species of ape came to rule the world."),
             new SeedBook("9780553380163", "A Brief History of Time", "Stephen Hawking", "Science", 1988, "Bantam", 212, "English", "physics;cosmology", "Black holes, the big bang and the nature of time, explained for everyone."),
             new SeedBook("9780374533557", "Thinking, Fast and Slow", "Daniel Kahneman", "Science", 2011, "Farrar, Straus and Giroux", 499, "English", "psychology;decision making", "The two systems that drive the way we think, and the mistakes they make."),
-            new SeedBook("9780735211292", "Atomic Habits", "James Clear", "Self-help", 2018, "Avery", 320, "English", "habits;productivity", "Small changes, compounded, and a practical system for building good habits."),
-            new SeedBook("9781455586691", "Deep Work", "Cal Newport", "Self-help", 2016, "Grand Central", 296, "English", "focus;productivity", "Rules for focused success in a distracted world."),
+            new SeedBook("9780735211292", "Atomic Habits", "James Clear", "Self-Help", 2018, "Avery", 320, "English", "habits;productivity", "Small changes, compounded, and a practical system for building good habits."),
+            new SeedBook("9781455586691", "Deep Work", "Cal Newport", "Self-Help", 2016, "Grand Central", 296, "English", "focus;productivity", "Rules for focused success in a distracted world."),
             new SeedBook("9780857197689", "The Psychology of Money", "Morgan Housel", "Business", 2020, "Harriman House", 256, "English", "finance;behaviour", "Short stories about how people think about money, and how to think about it better."),
             new SeedBook("9780307887894", "The Lean Startup", "Eric Ries", "Business", 2011, "Crown Business", 336, "English", "startups;product", "Build, measure, learn: a method for building companies under uncertainty."),
             new SeedBook("9780132350884", "Clean Code", "Robert C. Martin", "Technology", 2008, "Prentice Hall", 464, "English", "programming;craftsmanship", "A handbook of agile software craftsmanship."),
@@ -247,22 +252,60 @@ public class DataSeeder implements ApplicationRunner {
         log.sort(Comparator.comparing(Activity::getCreatedAt));
         activities.saveAll(log);
 
-        seedGutenberg(rnd, now, shelves);
+        List<Book> free = seedGutenberg(rnd, now, shelves);
+        seedReading(rnd, now, members, free);
     }
 
     /** Adds the bundled Project Gutenberg books, each with one to three copies and a link to read it free. */
-    private void seedGutenberg(Random rnd, Instant now, String[] shelves) {
+    private List<Book> seedGutenberg(Random rnd, Instant now, String[] shelves) {
         List<GutenbergCatalogue.Entry> entries = GutenbergCatalogue.load();
+        List<Book> added = new ArrayList<>();
+        Map<Book, Integer> downloads = new HashMap<>();
         for (GutenbergCatalogue.Entry e : entries) {
             BookRequest req = new BookRequest(null, e.title(), e.subtitle(), e.authors(), "Project Gutenberg", null,
                     e.genre(), "English", null, e.description(), e.coverUrl(), e.tags(), 1 + rnd.nextInt(3),
                     shelves[rnd.nextInt(shelves.length)] + "-" + (1 + rnd.nextInt(9)), e.readUrl());
             Book b = bookService.create(req, null);
-            Instant added = now.minus(Duration.ofDays(250 + rnd.nextInt(400)));
-            b.setCreatedAt(added);
-            b.setUpdatedAt(added);
+            Instant at = now.minus(Duration.ofDays(250 + rnd.nextInt(400)));
+            b.setCreatedAt(at);
+            b.setUpdatedAt(at);
+            added.add(b);
+            downloads.put(b, e.downloads());
         }
+        added.sort(Comparator.comparing((Book b) -> downloads.get(b)).reversed());
         if (!entries.isEmpty()) log.info("Added {} free books from Project Gutenberg.", entries.size());
+        return added;
+    }
+
+    /** Gives each demo member a few books in progress, a few finished and a few saved, so the reader has history. */
+    private void seedReading(Random rnd, Instant now, List<User> members, List<Book> free) {
+        if (free.isEmpty()) return;
+        List<Book> popular = free.subList(0, Math.min(free.size(), 120));
+        for (User m : members) {
+            List<Book> picks = new ArrayList<>(popular);
+            Collections.shuffle(picks, rnd);
+            int reading = 2 + rnd.nextInt(3);
+            for (int i = 0; i < reading + 3 && i < picks.size(); i++) {
+                Book b = picks.get(i);
+                if (i < reading) {
+                    ReadingProgress p = new ReadingProgress();
+                    p.setUser(m);
+                    p.setBook(b);
+                    boolean done = rnd.nextInt(3) == 0;
+                    double pct = done ? 100 : 3 + rnd.nextInt(90);
+                    Instant started = now.minus(Duration.ofDays(5 + rnd.nextInt(80)));
+                    Instant updated = now.minus(Duration.ofHours(1 + rnd.nextInt(24 * 4)));
+                    p.setPosition(0);
+                    p.setPercent(BigDecimal.valueOf(pct).setScale(2));
+                    p.setStartedAt(started);
+                    p.setUpdatedAt(updated);
+                    if (done) p.setFinishedAt(updated);
+                    progress.save(p);
+                } else {
+                    favorites.save(new Favorite(m.getId(), b.getId(), now.minus(Duration.ofDays(rnd.nextInt(30)))));
+                }
+            }
+        }
     }
 
     /** Skews borrowing towards the first books in the list so the popularity chart has a shape. */

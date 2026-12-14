@@ -6,6 +6,7 @@ import {
   BookMarked,
   BookOpenCheck,
   BookOpenText,
+  Heart,
   Building2,
   CalendarDays,
   ExternalLink,
@@ -19,7 +20,7 @@ import {
   Trash2,
   Users,
 } from 'lucide-react'
-import { booksApi, holdsApi, loansApi } from '../api/endpoints'
+import { booksApi, holdsApi, loansApi, readingApi } from '../api/endpoints'
 import type { BookDetail, Copy, CopyStatus, Review } from '../api/types'
 import { ApiError, errorMessage } from '../api/client'
 import { useAuth } from '../hooks/auth'
@@ -31,6 +32,7 @@ import { CopyStatusBadge, HoldStatusBadge } from '../components/StatusBadge'
 import { ConfirmButton } from '../components/ConfirmButton'
 import { Modal } from '../components/Modal'
 import { Avatar } from '../components/Avatar'
+import { cn } from '../lib/cn'
 import {
   Badge,
   Button,
@@ -541,22 +543,7 @@ export default function BookDetailPage() {
             </div>
           )}
 
-          {b.readUrl && /^https?:\/\//i.test(b.readUrl) && (
-            <div className="mt-5 flex flex-wrap items-center gap-3">
-              <a
-                href={b.readUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex h-10 items-center gap-2 rounded-lg bg-emerald-600 px-4 text-sm font-medium text-white shadow-sm transition hover:bg-emerald-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-950"
-              >
-                <BookOpenText className="size-4" /> Read free online
-                <ExternalLink className="size-3.5 opacity-80" />
-              </a>
-              <span className="text-xs text-slate-500 dark:text-slate-400">
-                {b.readUrl.includes('gutenberg.org') ? 'Public domain edition on Project Gutenberg' : 'Opens in a new tab'}
-              </span>
-            </div>
-          )}
+          <ReadBar book={b} />
 
           {isStaff && (
             <div className="mt-5 flex flex-wrap gap-2">
@@ -628,6 +615,93 @@ export default function BookDetailPage() {
       </div>
 
       <SimilarBooks id={b.id} />
+    </div>
+  )
+}
+
+/** Read now, the reader's progress, and the favourite button. */
+function ReadBar({ book }: { book: BookDetail }) {
+  const { user } = useAuth()
+  const toast = useToast()
+  const qc = useQueryClient()
+  const navigate = useNavigate()
+  const [favorite, setFavorite] = useState(book.favorite)
+  const [pop, setPop] = useState(false)
+  const external = book.readUrl && /^https?:\/\//i.test(book.readUrl) ? book.readUrl : null
+  const progress = book.myProgress
+
+  const toggle = async () => {
+    if (!user) {
+      navigate(`/login?next=/books/${book.id}`)
+      return
+    }
+    const next = !favorite
+    setFavorite(next)
+    if (next) {
+      setPop(true)
+      setTimeout(() => setPop(false), 450)
+    }
+    try {
+      await readingApi.favorite(book.id, next)
+      void qc.invalidateQueries({ queryKey: ['my-favorites'] })
+      void qc.invalidateQueries({ queryKey: ['my-stats'] })
+      toast.success(next ? 'Saved to your shelf' : 'Removed from your shelf')
+    } catch (e) {
+      setFavorite(!next)
+      toast.error(e)
+    }
+  }
+
+  return (
+    <div className="mt-5 space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        {book.readable ? (
+          <Link to={`/books/${book.id}/read`}>
+            <Button size="lg" className="bg-emerald-600 shadow-emerald-600/20 hover:bg-emerald-500 dark:bg-emerald-600 dark:hover:bg-emerald-500">
+              <BookOpenText className="size-4" />
+              {progress && progress >= 98 ? 'Read again' : progress ? 'Continue reading' : 'Read now'}
+            </Button>
+          </Link>
+        ) : (
+          external && (
+            <a
+              href={external}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex h-11 items-center gap-2 rounded-lg bg-emerald-600 px-5 text-sm font-medium text-white shadow-sm transition hover:bg-emerald-500"
+            >
+              <BookOpenText className="size-4" /> Read free online
+              <ExternalLink className="size-3.5 opacity-80" />
+            </a>
+          )
+        )}
+        <Button
+          size="lg"
+          variant="outline"
+          onClick={toggle}
+          aria-pressed={favorite}
+          aria-label={favorite ? 'Remove from my shelf' : 'Save to my shelf'}
+        >
+          <Heart className={cn('size-4 transition', favorite && 'fill-rose-500 text-rose-500', pop && 'animate-heart-pop')} />
+          {favorite ? 'Saved' : 'Save'}
+        </Button>
+        {book.readable && external && (
+          <a href={external} target="_blank" rel="noopener noreferrer" className="text-xs text-slate-500 hover:underline dark:text-slate-400">
+            Public domain edition from Project Gutenberg
+          </a>
+        )}
+      </div>
+      {progress != null && progress > 0 && (
+        <div className="max-w-sm">
+          <div className="flex justify-between text-xs text-slate-500 dark:text-slate-400">
+            <span>{progress >= 98 ? 'Finished' : 'Your progress'}</span>
+            <span className="tabular-nums">{Math.round(progress)}%</span>
+          </div>
+          <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+            <div className="animate-grow-x h-full origin-left rounded-full bg-emerald-500" style={{ width: `${Math.min(100, progress)}%` }} />
+          </div>
+        </div>
+      )}
     </div>
   )
 }

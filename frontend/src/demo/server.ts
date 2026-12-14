@@ -6,14 +6,15 @@
  * kept in localStorage, so changes survive a reload. The real app never loads this file.
  */
 import seed from './seed.json'
+import { textBody, textChapters } from './text'
 
-const STORE_KEY = 'shelfwise.demo.v2'
+const STORE_KEY = 'shelfwise.demo.v3'
 const DAY = 86_400_000
 const ZONE = 'Asia/Kolkata'
 
 type Role = 'ADMIN' | 'LIBRARIAN' | 'MEMBER'
 
-interface UserE { id: number; email: string; fullName: string; phone: string | null; role: Role; cardNumber: string; status: 'ACTIVE' | 'SUSPENDED'; createdAt: number }
+interface UserE { id: number; email: string; fullName: string; phone: string | null; role: Role; cardNumber: string; status: 'ACTIVE' | 'SUSPENDED'; createdAt: number; readingGoal?: number | null }
 interface BookE { id: number; isbn: string | null; title: string; subtitle: string | null; authors: string; publisher: string | null; publishedYear: number | null; genre: string | null; language: string | null; pages: number | null; description: string | null; coverUrl: string | null; readUrl?: string | null; tags: string | null; loanCount: number; ratingAvg: number; ratingCount: number; createdAt: number; updatedAt: number }
 interface CopyE { id: number; bookId: number; barcode: string; status: string; shelfLocation: string | null; acquiredAt: number }
 interface LoanE { id: number; copyId: number; memberId: number; checkedOutAt: number; dueAt: number; returnedAt: number | null; renewals: number; status: 'ACTIVE' | 'RETURNED' | 'LOST'; dueSoonNotified: boolean; overdueNotified: boolean }
@@ -22,12 +23,15 @@ interface FineE { id: number; memberId: number; loanId: number | null; amount: n
 interface ReviewE { id: number; bookId: number; memberId: number; rating: number; comment: string | null; createdAt: number }
 interface NotificationE { id: number; userId: number; type: string; title: string; message: string; link: string | null; isRead: boolean; createdAt: number }
 interface ActivityE { id: number; actorId: number | null; actorName: string; action: string; details: string; createdAt: number }
-interface Settings { libraryName: string; currency: string; loanDays: number; renewalDays: number; maxRenewals: number; maxActiveLoans: number; finePerDay: number; maxFinePerLoan: number; lostItemFee: number; holdPickupDays: number; fineBlockThreshold: number }
+interface Settings { libraryName: string; currency: string; loanDays: number; renewalDays: number; maxRenewals: number; maxActiveLoans: number; finePerDay: number; maxFinePerLoan: number; lostItemFee: number; holdPickupDays: number; fineBlockThreshold: number; announcement?: string | null; allowRegistration?: boolean; readerEnabled?: boolean }
+interface ProgressE { id: number; userId: number; bookId: number; position: number; percent: number; startedAt: number; updatedAt: number; finishedAt: number | null }
+interface FavoriteE { userId: number; bookId: number; createdAt: number }
 
 interface State {
   users: UserE[]; books: BookE[]; copies: CopyE[]; loans: LoanE[]; holds: HoldE[]; fines: FineE[]
   reviews: ReviewE[]; notifications: NotificationE[]; activities: ActivityE[]; settings: Settings
   passwords: Record<string, string>
+  progress: ProgressE[]; favorites: FavoriteE[]
 }
 
 const DEMO_PASSWORDS: Record<string, string> = {
@@ -63,9 +67,36 @@ function freshState(): State {
     reviews: shift(seed.reviews as ReviewE[]),
     notifications: shift(seed.notifications as NotificationE[]),
     activities: shift(seed.activities as ActivityE[]),
-    settings: { ...(seed.settings as Settings) },
+    settings: { announcement: null, allowRegistration: true, readerEnabled: true, ...(seed.settings as Settings) },
     passwords,
+    ...sampleReading(users, shift(seed.books as BookE[]), now),
   }
+}
+
+/** Gives each sample member a few books in progress and a few favourites, so the shelf pages have something to show. */
+function sampleReading(users: UserE[], books: BookE[], now: number) {
+  const free = books.filter((b) => gutenbergId(b) != null).sort((a, b) => b.loanCount - a.loanCount || a.id - b.id).slice(0, 120)
+  const progress: ProgressE[] = []
+  const favorites: FavoriteE[] = []
+  let seedN = 7
+  const rand = () => ((seedN = (seedN * 16807) % 2147483647) - 1) / 2147483646
+  if (!free.length) return { progress, favorites }
+  for (const u of users.filter((x) => x.role === 'MEMBER')) {
+    const picks = new Set<number>()
+    const count = 2 + Math.floor(rand() * 3)
+    while (picks.size < count) picks.add(free[Math.floor(rand() * Math.min(free.length, 40))].id)
+    for (const bookId of picks) {
+      const finished = rand() < 0.33
+      const started = now - Math.floor((5 + rand() * 60) * DAY)
+      const updated = Math.min(now - 3_600_000, started + Math.floor(rand() * 20 * DAY))
+      const percent = finished ? 100 : Math.round((5 + rand() * 80) * 100) / 100
+      progress.push({ id: progress.length + 1, userId: u.id, bookId, position: 0, percent, startedAt: started, updatedAt: updated, finishedAt: finished ? updated : null })
+    }
+    const favs = new Set<number>()
+    while (favs.size < 3) favs.add(free[Math.floor(rand() * free.length)].id)
+    for (const bookId of favs) favorites.push({ userId: u.id, bookId, createdAt: now - Math.floor(rand() * 30 * DAY) })
+  }
+  return { progress, favorites }
 }
 
 function db(): State {
@@ -77,6 +108,8 @@ function db(): State {
     state = null
   }
   if (!state) state = freshState()
+  state.progress ??= []
+  state.favorites ??= []
   return state
 }
 
@@ -342,6 +375,9 @@ function bookDetail(b: BookE, viewer: UserE | null) {
   return {
     ...bookSummary(b), publisher: b.publisher, pages: b.pages, description: b.description, tags: tagList(b),
     readUrl: b.readUrl ?? null,
+    readable: readable(b),
+    favorite: viewer ? s.favorites.some((f) => f.userId === viewer.id && f.bookId === b.id) : false,
+    myProgress: viewer ? (s.progress.find((p) => p.userId === viewer.id && p.bookId === b.id)?.percent ?? null) : null,
     createdAt: iso(b.createdAt),
     copies: s.copies.filter((c) => c.bookId === b.id).sort((a, c) => a.id - c.id).map(copyDto),
     holdQueueLength: s.holds.filter((h) => h.bookId === b.id && h.status === 'WAITING').length,
@@ -674,6 +710,7 @@ on('POST', '/auth/login', (ctx) => {
   return authResponse(u)
 })
 on('POST', '/auth/register', (ctx) => {
+  if (db().settings.allowRegistration === false) throw forbidden('New sign-ups are closed right now. Please ask the library for an account.')
   const u = createUser(ctx.body, 'MEMBER')
   record(u, 'REGISTER', 'joined the library')
   return created(authResponse(u))
@@ -765,9 +802,13 @@ on('PUT', '/books/:id', (ctx, id) => {
   return bookDetail(b, v)
 })
 on('DELETE', '/books/:id', (ctx, id) => {
-  const v = requireStaff(ctx)
+  deleteBook(requireBook(id), requireStaff(ctx))
+  return NO_CONTENT
+})
+
+function deleteBook(b: BookE, v: UserE) {
   const s = db()
-  const b = requireBook(id)
+  const id = b.id
   const copyIds = new Set(s.copies.filter((c) => c.bookId === id).map((c) => c.id))
   const loans = s.loans.filter((l) => copyIds.has(l.copyId))
   if (loans.some((l) => l.status === 'ACTIVE')) throw conflict('Some copies of this book are on loan. Wait until they are returned.')
@@ -776,9 +817,10 @@ on('DELETE', '/books/:id', (ctx, id) => {
   s.reviews = s.reviews.filter((r) => r.bookId !== id)
   s.copies = s.copies.filter((c) => c.bookId !== id)
   s.books = s.books.filter((x) => x.id !== id)
+  s.progress = s.progress.filter((p) => p.bookId !== id)
+  s.favorites = s.favorites.filter((f) => f.bookId !== id)
   record(v, 'BOOK_DELETED', `removed ${b.title} from the catalogue`)
-  return NO_CONTENT
-})
+}
 on('POST', '/books/:id/copies', (ctx, id) => {
   const v = requireStaff(ctx)
   const b = requireBook(id)
@@ -1189,6 +1231,7 @@ on('PUT', '/settings', (ctx) => {
     const n = Number(b[k])
     if (b[k] === null || b[k] === '' || !Number.isFinite(n) || n < 0) errors[k] = 'Enter zero or more'
   }
+  if (typeof b.announcement === 'string' && b.announcement.length > 500) errors.announcement = 'Keep it under 500 characters'
   invalid(errors)
   const s = db()
   s.settings = {
@@ -1196,10 +1239,274 @@ on('PUT', '/settings', (ctx) => {
     loanDays: Number(b.loanDays), renewalDays: Number(b.renewalDays), maxRenewals: Number(b.maxRenewals),
     maxActiveLoans: Number(b.maxActiveLoans), finePerDay: Number(b.finePerDay), maxFinePerLoan: Number(b.maxFinePerLoan),
     lostItemFee: Number(b.lostItemFee), holdPickupDays: Number(b.holdPickupDays), fineBlockThreshold: Number(b.fineBlockThreshold),
+    announcement: blankToNull(b.announcement),
+    allowRegistration: b.allowRegistration == null ? s.settings.allowRegistration !== false : Boolean(b.allowRegistration),
+    readerEnabled: b.readerEnabled == null ? s.settings.readerEnabled !== false : Boolean(b.readerEnabled),
   }
-  record(v, 'SETTINGS', 'updated the lending settings')
+  record(v, 'SETTINGS', 'updated the library settings')
   return s.settings
 })
+
+// ---------------------------------------------------------------- reading
+
+const GUTENBERG_URL = /^https:\/\/www\.gutenberg\.org\/ebooks\/(\d{1,8})\/?$/
+function gutenbergId(b: BookE): number | null {
+  const m = GUTENBERG_URL.exec(b.readUrl ?? '')
+  return m ? Number(m[1]) : null
+}
+
+/**
+ * The demo site ships the texts of its most popular free books as static files (texts/{id}.txt), listed in
+ * texts/index.json. When that list can't be read (local development, tests), every free book counts as readable
+ * and a missing text gets a friendly message.
+ */
+let shipped: Set<number> | null = null
+let shippedLoad: Promise<void> | null = null
+function loadShipped(): Promise<void> {
+  shippedLoad ??= (async () => {
+    try {
+      const res = await fetch(`${import.meta.env.BASE_URL}texts/index.json`)
+      if (res.ok) shipped = new Set((await res.json()) as number[])
+    } catch {
+      shipped = null
+    }
+  })()
+  return shippedLoad
+}
+
+function readable(b: BookE) {
+  if (db().settings.readerEnabled === false) return false
+  const gid = gutenbergId(b)
+  return gid != null && (shipped == null || shipped.has(gid))
+}
+
+const textCache = new Map<number, { text: string; chapters: { title: string; offset: number }[] }>()
+
+on('GET', '/books/:id/text', async (_ctx, id) => {
+  const b = requireBook(id)
+  if (db().settings.readerEnabled === false) throw forbidden('Reading online is turned off for this library.')
+  const gid = gutenbergId(b)
+  if (gid == null) throw notFound('A free text for this book')
+  let entry = textCache.get(gid)
+  if (!entry) {
+    let raw: string | null = null
+    try {
+      const res = await fetch(`${import.meta.env.BASE_URL}texts/${gid}.txt`)
+      if (res.ok) raw = await res.text()
+    } catch {
+      raw = null
+    }
+    if (raw == null || raw.trimStart().startsWith('<')) {
+      throw new HttpError(404, "This demo only includes the most popular books' texts. You can read this one free on Project Gutenberg.")
+    }
+    const text = textBody(raw)
+    entry = { text, chapters: textChapters(text) }
+    textCache.set(gid, entry)
+    while (textCache.size > 8) textCache.delete(textCache.keys().next().value!)
+  }
+  return { bookId: b.id, title: b.title, authors: b.authors, text: entry.text, chapters: entry.chapters, sourceUrl: b.readUrl }
+})
+
+function readingDto(p: ProgressE) {
+  const b = bookById(p.bookId)!
+  return {
+    bookId: b.id, title: b.title, authors: b.authors, coverUrl: b.coverUrl, genre: b.genre, position: p.position,
+    percent: p.percent, startedAt: iso(p.startedAt), updatedAt: iso(p.updatedAt), finishedAt: iso(p.finishedAt),
+  }
+}
+
+on('PUT', '/me/reading/:id', (ctx, id) => {
+  const v = requireViewer(ctx)
+  const b = requireBook(id)
+  if (!readable(b)) throw badRequest("This book can't be read online.")
+  const position = Number(ctx.body.position)
+  const percent = Number(ctx.body.percent)
+  const errors: Record<string, string> = {}
+  if (!Number.isInteger(position) || position < 0) errors.position = 'Enter zero or more'
+  if (!Number.isFinite(percent) || percent < 0 || percent > 100) errors.percent = 'Enter a number from 0 to 100'
+  invalid(errors)
+  const s = db()
+  const now = Date.now()
+  let p = s.progress.find((x) => x.userId === v.id && x.bookId === id)
+  if (!p) {
+    p = { id: nextId(s.progress), userId: v.id, bookId: id, position: 0, percent: 0, startedAt: now, updatedAt: now, finishedAt: null }
+    s.progress.push(p)
+  }
+  p.position = position
+  p.percent = Math.round(percent * 100) / 100
+  p.updatedAt = now
+  if (percent >= 98 && !p.finishedAt) {
+    p.finishedAt = now
+    record(v, 'BOOK_FINISHED', `finished reading ${b.title}`)
+  }
+  return readingDto(p)
+})
+on('DELETE', '/me/reading/:id', (ctx, id) => {
+  const v = requireViewer(ctx)
+  db().progress = db().progress.filter((p) => !(p.userId === v.id && p.bookId === id))
+  return NO_CONTENT
+})
+on('GET', '/me/reading', (ctx) => {
+  const v = requireViewer(ctx)
+  return db().progress.filter((p) => p.userId === v.id && bookById(p.bookId)).sort((a, b) => b.updatedAt - a.updatedAt).map(readingDto)
+})
+
+function stats(v: UserE) {
+  const mine = db().progress.filter((p) => p.userId === v.id)
+  const year = new Intl.DateTimeFormat('en-CA', { timeZone: ZONE, year: 'numeric' }).format(new Date())
+  const thisYear = (t: number) => new Intl.DateTimeFormat('en-CA', { timeZone: ZONE, year: 'numeric' }).format(new Date(t)) === year
+  return {
+    readingGoal: v.readingGoal ?? null,
+    finishedThisYear: mine.filter((p) => p.finishedAt && thisYear(p.finishedAt)).length,
+    finishedTotal: mine.filter((p) => p.finishedAt).length,
+    inProgress: mine.filter((p) => !p.finishedAt).length,
+    saved: db().favorites.filter((f) => f.userId === v.id).length,
+  }
+}
+on('GET', '/me/stats', (ctx) => stats(requireViewer(ctx)))
+on('PUT', '/me/goal', (ctx) => {
+  const v = requireViewer(ctx)
+  const goal = ctx.body.goal
+  if (goal != null) {
+    const n = Number(goal)
+    invalid(Number.isInteger(n) && n >= 1 && n <= 1000 ? {} : { goal: 'Pick a number from 1 to 1000' })
+    v.readingGoal = n
+  } else v.readingGoal = null
+  return stats(v)
+})
+on('GET', '/me/favorites', (ctx) => {
+  const v = requireViewer(ctx)
+  return db().favorites.filter((f) => f.userId === v.id).sort((a, b) => b.createdAt - a.createdAt)
+    .map((f) => bookById(f.bookId)).filter((b): b is BookE => !!b).map(bookSummary)
+})
+on('PUT', '/books/:id/favorite', (ctx, id) => {
+  const v = requireViewer(ctx)
+  requireBook(id)
+  const s = db()
+  if (!s.favorites.some((f) => f.userId === v.id && f.bookId === id)) s.favorites.push({ userId: v.id, bookId: id, createdAt: Date.now() })
+  return NO_CONTENT
+})
+on('DELETE', '/books/:id/favorite', (ctx, id) => {
+  const v = requireViewer(ctx)
+  db().favorites = db().favorites.filter((f) => !(f.userId === v.id && f.bookId === id))
+  return NO_CONTENT
+})
+
+// ---------------------------------------------------------------- admin portal
+
+on('GET', '/admin/overview', (ctx) => {
+  requireAdmin(ctx)
+  const s = db()
+  const count = (role: Role) => s.users.filter((u) => u.role === role).length
+  const today = Date.now()
+  const signupsByDay = Array.from({ length: 30 }, (_, i) => {
+    const key = dayKey(today - (29 - i) * DAY)
+    return { date: key, count: s.users.filter((u) => dayKey(u.createdAt) === key).length }
+  })
+  const readers = new Map<number, number>()
+  for (const p of s.progress) readers.set(p.bookId, (readers.get(p.bookId) ?? 0) + 1)
+  const mostRead = [...readers.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, 8)
+    .map(([bookId, n]) => ({ b: bookById(bookId), n })).filter((x) => x.b)
+    .map(({ b, n }) => ({ bookId: b!.id, title: b!.title, authors: b!.authors, coverUrl: b!.coverUrl, readers: n }))
+  const free = s.books.filter((b) => gutenbergId(b) != null)
+  return {
+    users: { total: s.users.length, admins: count('ADMIN'), librarians: count('LIBRARIAN'), members: count('MEMBER'), suspended: s.users.filter((u) => u.status === 'SUSPENDED').length },
+    books: {
+      titles: s.books.length,
+      copies: s.copies.filter((c) => c.status !== 'LOST' && c.status !== 'WITHDRAWN').length,
+      freeBooks: free.length,
+      textsStored: shipped ? free.filter((b) => shipped!.has(gutenbergId(b)!)).length : 0,
+    },
+    reading: { readers: new Set(s.progress.map((p) => p.userId)).size, booksStarted: s.progress.length, booksFinished: s.progress.filter((p) => p.finishedAt).length },
+    reviews: s.reviews.length,
+    signupsByDay,
+    mostRead,
+  }
+})
+on('GET', '/admin/activity/actions', (ctx) => {
+  requireAdmin(ctx)
+  return [...new Set(db().activities.map((a) => a.action))].sort()
+})
+on('GET', '/admin/activity', (ctx) => {
+  requireAdmin(ctx)
+  const q = lower(ctx.q.get('q'))
+  const action = ctx.q.get('action')
+  const rows = db().activities
+    .filter((a) => (!action || a.action === action) && (!q || lower(a.actorName).includes(q) || lower(a.details).includes(q)))
+    .sort((a, b) => b.createdAt - a.createdAt || b.id - a.id)
+  return paginate(rows, ctx.q.get('page'), ctx.q.get('size'), (a) => ({ id: a.id, actorName: a.actorName, action: a.action, details: a.details, createdAt: iso(a.createdAt) }))
+})
+on('GET', '/admin/reviews', (ctx) => {
+  requireAdmin(ctx)
+  const q = lower(ctx.q.get('q'))
+  const rating = Number(ctx.q.get('rating') ?? 0)
+  const rows = db().reviews
+    .map((r) => ({ r, b: bookById(r.bookId), m: userById(r.memberId) }))
+    .filter(({ r, b, m }) => (!rating || r.rating === rating) && (!q || lower(r.comment).includes(q) || lower(b?.title).includes(q) || lower(m?.fullName).includes(q)))
+    .sort((a, b) => b.r.createdAt - a.r.createdAt)
+  return paginate(rows, ctx.q.get('page'), ctx.q.get('size'), ({ r, b, m }) => ({
+    id: r.id, bookId: r.bookId, bookTitle: b?.title ?? 'Removed book', memberId: r.memberId, memberName: m?.fullName ?? 'Former member',
+    rating: r.rating, comment: r.comment, createdAt: iso(r.createdAt),
+  }))
+})
+on('POST', '/admin/users/:id/password', (ctx, id) => {
+  const v = requireAdmin(ctx)
+  const u = requireUser(id)
+  const next = String(ctx.body.newPassword ?? '')
+  invalid(next.length >= 8 ? {} : { newPassword: 'Use at least 8 characters' })
+  db().passwords[u.email] = next
+  record(v, 'PASSWORD_RESET', `set a new password for ${u.fullName}`)
+  return NO_CONTENT
+})
+on('POST', '/admin/books/bulk', (ctx) => {
+  const v = requireAdmin(ctx)
+  const ids = Array.isArray(ctx.body.ids) ? (ctx.body.ids as unknown[]).map(Number) : []
+  const action = String(ctx.body.action ?? '')
+  const errors: Record<string, string> = {}
+  if (!ids.length) errors.ids = 'Pick at least one book'
+  if (!['DELETE', 'SET_GENRE', 'ADD_COPY'].includes(action)) errors.action = 'Pick an action'
+  const genre = blankToNull(ctx.body.genre)
+  if (action === 'SET_GENRE' && !genre) errors.genre = 'Enter a genre'
+  invalid(errors)
+  const result = { done: 0, skipped: 0, errors: [] as string[] }
+  for (const id of ids) {
+    const b = bookById(id)
+    if (!b) {
+      result.skipped++
+      continue
+    }
+    try {
+      if (action === 'DELETE') deleteBook(b, v)
+      else if (action === 'SET_GENRE') b.genre = genre
+      else addCopies(b, 1, null)
+      result.done++
+    } catch (e) {
+      result.skipped++
+      if (e instanceof HttpError && result.errors.length < 10) result.errors.push(`${b.title}: ${e.message}`)
+    }
+  }
+  const what = action === 'DELETE' ? 'removed' : action === 'SET_GENRE' ? `moved to ${genre}` : 'added a copy to'
+  if (result.done) record(v, 'BULK_EDIT', `${what} ${result.done} book${result.done === 1 ? '' : 's'}`)
+  return result
+})
+function textStatus() {
+  const free = db().books.filter((b) => gutenbergId(b) != null)
+  const stored = shipped ? free.filter((b) => shipped!.has(gutenbergId(b)!)).length : 0
+  return { freeBooks: free.length, stored, running: false, queued: 0, done: 0, failed: 0, lastError: null }
+}
+on('GET', '/admin/texts', (ctx) => {
+  requireAdmin(ctx)
+  return textStatus()
+})
+on('POST', '/admin/texts', (ctx) => {
+  requireAdmin(ctx)
+  throw badRequest('The demo site comes with the texts of its most popular books. Storing more texts needs the full app with its server.')
+})
+on('POST', '/admin/gutenberg', (ctx) => {
+  requireAdmin(ctx)
+  throw badRequest('Adding books from Project Gutenberg needs the full app with its server. The demo runs only in your browser.')
+})
+
 
 // ---------------------------------------------------------------- entry point
 
@@ -1239,6 +1546,7 @@ export async function demoFetch(url: string, init: RequestInit = {}): Promise<Re
   }
 
   runJobs()
+  await loadShipped()
   for (const [m, re, handler] of routes) {
     if (m !== method) continue
     const match = re.exec(path)

@@ -10,7 +10,10 @@ It replaces the original console app, which kept data in plain text files and ra
 
 **For members**
 - A Discover home page with a big search box, genre tiles, and shelves of popular, top-rated, new and per-genre books.
-- About 1,000 public-domain books from Project Gutenberg across 24 genres in the demo data. Each one has a "Read free online" link to its Project Gutenberg page.
+- About 1,000 public-domain books from Project Gutenberg across 24 genres. Members read them right in the app with **Read now**.
+- A reader built for long books: pages you turn with the arrow keys or a swipe, a chapter list, light, sepia and dark pages, serif or sans text in five sizes, and your place saved as you read.
+- **My shelf**: books in progress, books you finished and books you saved, plus a yearly reading goal with a progress ring.
+- **Book of the day**, **Continue reading** and a **Surprise me** button on the Discover page.
 - Browse and search the catalogue by title, author, ISBN or tag. Filter by genre, language, year and availability, and sort by newest, most popular or highest rated.
 - Book pages show cover art, availability by copy, "more like this" suggestions, star ratings and reviews.
 - Place holds on books that are out. You see your place in the queue and get a notification when the book is waiting for you.
@@ -28,15 +31,22 @@ It replaces the original console app, which kept data in plain text files and ra
 - CSV import and export of the catalogue, including each book's read-online link.
 - Keyboard command palette (Ctrl+K or ⌘K), dark mode, and a layout that works on phones.
 
-**For admins**
-- Lending policy settings: loan length, renewals, loan limit, fine rate and cap, lost-item fee, hold pickup window, and the unpaid-fine amount that blocks borrowing.
-- Staff accounts with roles (admin, librarian, member).
+**For admins: the Admin portal**
+- Overview: people, titles, free books, stored texts, readers, a 30-day chart of new accounts and the most-read books.
+- Users: search by role and status, change roles, suspend or reactivate, set a new password, delete.
+- Books: select many books at once to move them to a genre, add a copy to each, or delete them; export the catalogue as CSV.
+- Reviews: search and filter by rating, and remove reviews.
+- Activity log: every action in the library, searchable and filterable.
+- Free books: add any public-domain book by its Project Gutenberg number, and download book texts into the database in the background.
+- Settings: lending rules, an announcement shown at the top of every page, and switches for sign-ups and online reading.
 
 **Under the hood**
 - Background jobs send due-soon and overdue reminders and expire holds that weren't collected in time.
 - Token-based sign-in, hashed passwords, and role checks on every endpoint. CSV exports are guarded against spreadsheet formula injection.
 - Interactive API docs at `/swagger-ui.html`.
-- 31 backend tests and 29 frontend tests, run on every push by GitHub Actions.
+- Book texts are fetched from Project Gutenberg the first time someone opens a book, then stored compressed in the library's own database, so later reads don't depend on Project Gutenberg.
+- Gentle animations throughout (page transitions, sections that fade in as you scroll, page turns in the reader), switched off for people who ask their device for reduced motion.
+- 39 backend tests and 35 frontend tests, run on every push by GitHub Actions.
 
 ## Tech stack
 
@@ -106,6 +116,8 @@ The sign-in page has buttons that fill these in. For a real library, set `APP_SE
 ### Demo site (GitHub Pages)
 
 The `Demo site` workflow builds the web app in demo mode and publishes it to the `gh-pages` branch on every push to `main`. In demo mode a stand-in for the API runs in the browser (`frontend/src/demo/`) over sample data kept in localStorage, so no server is needed. Build it yourself with `npm run build:demo`.
+
+The demo has no server to fetch book texts, so the workflow downloads the texts of the 80 most popular free books with `scripts/catalog/fetch-demo-texts.mjs` and ships them with the site. Other free books link to Project Gutenberg in the demo; in the full app every free book can be read.
 
 ### Full app (Render)
 

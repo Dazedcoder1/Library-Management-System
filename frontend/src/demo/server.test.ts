@@ -73,6 +73,70 @@ describe('demo server', () => {
     const reg = await call('POST', '/auth/register', undefined, { fullName: 'Asha', email: 'asha@test.local', password: 'password1' })
     expect(reg.status).toBe(201)
     expect((await call('POST', '/auth/register', undefined, { fullName: 'A', email: 'ASHA@test.local', password: 'password1' })).status).toBe(409)
-    expect(localStorage.getItem('shelfwise.demo.v2')).toContain('asha@test.local')
+    expect(localStorage.getItem('shelfwise.demo.v3')).toContain('asha@test.local')
+  })
+
+  it('keeps each reader’s place, finished books and saved books', async () => {
+    const free = seed.books.find((b) => b.publisher === 'Project Gutenberg')!
+    const reg = await call('POST', '/auth/register', undefined, { fullName: 'Ravi Kumar', email: 'ravi@example.com', password: 'longpassword' })
+    const token = reg.body.token as string
+    expect((await call('GET', `/books/${free.id}`, token)).body).toMatchObject({ readable: true, favorite: false, myProgress: null })
+
+    const saved = await call('PUT', `/me/reading/${free.id}`, token, { position: 1200, percent: 40 })
+    expect(saved.body).toMatchObject({ bookId: free.id, position: 1200, percent: 40, finishedAt: null })
+    expect((await call('PUT', `/me/reading/${free.id}`, token, { position: 1, percent: 140 })).status).toBe(400)
+    await call('PUT', `/me/reading/${free.id}`, token, { position: 90000, percent: 99 })
+    const mine = await call('GET', '/me/reading', token)
+    expect(mine.body).toHaveLength(1)
+    expect(mine.body[0].finishedAt).not.toBeNull()
+
+    expect((await call('PUT', `/books/${free.id}/favorite`, token)).status).toBe(204)
+    expect((await call('GET', '/me/favorites', token)).body.map((b: { id: number }) => b.id)).toEqual([free.id])
+    expect((await call('GET', `/books/${free.id}`, token)).body).toMatchObject({ favorite: true, myProgress: 99 })
+
+    await call('PUT', '/me/goal', token, { goal: 12 })
+    expect((await call('GET', '/me/stats', token)).body).toMatchObject({ readingGoal: 12, finishedThisYear: 1, finishedTotal: 1, inProgress: 0, saved: 1 })
+    expect((await call('PUT', '/me/goal', token, { goal: 0 })).status).toBe(400)
+  })
+
+  it('lets the admin close sign-ups, turn off reading and post an announcement', async () => {
+    const admin = await login('admin@library.local', 'admin123')
+    const settings = (await call('GET', '/settings')).body
+    const res = await call('PUT', '/settings', admin, { ...settings, announcement: 'Closed on Monday', allowRegistration: false, readerEnabled: false })
+    expect(res.body).toMatchObject({ announcement: 'Closed on Monday', allowRegistration: false, readerEnabled: false })
+    const reg = await call('POST', '/auth/register', undefined, { fullName: 'Late Comer', email: 'late@example.com', password: 'longpassword' })
+    expect(reg.status).toBe(403)
+    const free = seed.books.find((b) => b.publisher === 'Project Gutenberg')!
+    expect((await call('GET', `/books/${free.id}`)).body.readable).toBe(false)
+    expect((await call('GET', `/books/${free.id}/text`)).status).toBe(403)
+  })
+
+  it('gives the admin portal its overview, bulk tools, moderation and password resets', async () => {
+    const admin = await login('admin@library.local', 'admin123')
+    const librarian = await login('librarian@library.local', 'librarian123')
+    expect((await call('GET', '/admin/overview', librarian)).status).toBe(403)
+
+    const overview = (await call('GET', '/admin/overview', admin)).body
+    expect(overview.books.titles).toBe(seed.books.length)
+    expect(overview.signupsByDay).toHaveLength(30)
+    expect(overview.mostRead.length).toBeGreaterThan(0)
+
+    const free = seed.books.filter((b) => b.publisher === 'Project Gutenberg').slice(0, 3).map((b) => b.id)
+    const bulk = await call('POST', '/admin/books/bulk', admin, { ids: free, action: 'SET_GENRE', genre: 'Staff Picks' })
+    expect(bulk.body).toMatchObject({ done: 3, skipped: 0 })
+    expect((await call('GET', `/books/${free[0]}`)).body.genre).toBe('Staff Picks')
+    expect((await call('POST', '/admin/books/bulk', admin, { ids: [], action: 'DELETE' })).status).toBe(400)
+
+    const reviews = (await call('GET', '/admin/reviews?size=50', admin)).body
+    expect(reviews.totalElements).toBeGreaterThan(0)
+    expect((await call('DELETE', `/reviews/${reviews.content[0].id}`, admin)).status).toBe(204)
+
+    const members = (await call('GET', '/users?role=MEMBER', admin)).body.content
+    const member = members[0]
+    expect((await call('POST', `/admin/users/${member.id}/password`, admin, { newPassword: 'brand-new-pass' })).status).toBe(204)
+    expect((await call('POST', '/auth/login', undefined, { email: member.email, password: 'brand-new-pass' })).status).toBe(200)
+
+    const log = (await call('GET', '/admin/activity?action=PASSWORD_RESET', admin)).body
+    expect(log.content[0].details).toContain(member.fullName)
   })
 })
