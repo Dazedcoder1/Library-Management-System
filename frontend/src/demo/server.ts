@@ -1,0 +1,1262 @@
+/**
+ * Demo mode: a stand-in for the Shelfwise API that runs entirely in the browser.
+ *
+ * It's used for the static demo site (GitHub Pages), where there's no Java server. It follows the same
+ * rules as the backend (loans, renewals, holds, fines, reviews, permissions) over sample data that is
+ * kept in localStorage, so changes survive a reload. The real app never loads this file.
+ */
+import seed from './seed.json'
+
+const STORE_KEY = 'shelfwise.demo.v1'
+const DAY = 86_400_000
+const ZONE = 'Asia/Kolkata'
+
+type Role = 'ADMIN' | 'LIBRARIAN' | 'MEMBER'
+
+interface UserE { id: number; email: string; fullName: string; phone: string | null; role: Role; cardNumber: string; status: 'ACTIVE' | 'SUSPENDED'; createdAt: number }
+interface BookE { id: number; isbn: string | null; title: string; subtitle: string | null; authors: string; publisher: string | null; publishedYear: number | null; genre: string | null; language: string | null; pages: number | null; description: string | null; coverUrl: string | null; tags: string | null; loanCount: number; ratingAvg: number; ratingCount: number; createdAt: number; updatedAt: number }
+interface CopyE { id: number; bookId: number; barcode: string; status: string; shelfLocation: string | null; acquiredAt: number }
+interface LoanE { id: number; copyId: number; memberId: number; checkedOutAt: number; dueAt: number; returnedAt: number | null; renewals: number; status: 'ACTIVE' | 'RETURNED' | 'LOST'; dueSoonNotified: boolean; overdueNotified: boolean }
+interface HoldE { id: number; bookId: number; memberId: number; copyId: number | null; status: string; placedAt: number; readyAt: number | null; expiresAt: number | null }
+interface FineE { id: number; memberId: number; loanId: number | null; amount: number; reason: string; status: 'UNPAID' | 'PAID' | 'WAIVED'; note: string | null; createdAt: number; resolvedAt: number | null }
+interface ReviewE { id: number; bookId: number; memberId: number; rating: number; comment: string | null; createdAt: number }
+interface NotificationE { id: number; userId: number; type: string; title: string; message: string; link: string | null; isRead: boolean; createdAt: number }
+interface ActivityE { id: number; actorId: number | null; actorName: string; action: string; details: string; createdAt: number }
+interface Settings { libraryName: string; currency: string; loanDays: number; renewalDays: number; maxRenewals: number; maxActiveLoans: number; finePerDay: number; maxFinePerLoan: number; lostItemFee: number; holdPickupDays: number; fineBlockThreshold: number }
+
+interface State {
+  users: UserE[]; books: BookE[]; copies: CopyE[]; loans: LoanE[]; holds: HoldE[]; fines: FineE[]
+  reviews: ReviewE[]; notifications: NotificationE[]; activities: ActivityE[]; settings: Settings
+  passwords: Record<string, string>
+}
+
+const DEMO_PASSWORDS: Record<string, string> = {
+  'admin@library.local': 'admin123',
+  'librarian@library.local': 'librarian123',
+}
+
+// ---------------------------------------------------------------- state
+
+let state: State | null = null
+
+/** Builds fresh sample data. The seed stores times as offsets from "now", so the demo always looks current. */
+function freshState(): State {
+  const now = Date.now()
+  const shift = <T extends object>(rows: T[]): T[] =>
+    rows.map((r) => {
+      const out: Record<string, unknown> = { ...(r as Record<string, unknown>) }
+      for (const [k, v] of Object.entries(out)) {
+        if (typeof v === 'number' && /At$/.test(k)) out[k] = now + v
+      }
+      return out as T
+    })
+  const users = shift(seed.users as UserE[])
+  const passwords: Record<string, string> = {}
+  for (const u of users) passwords[u.email] = DEMO_PASSWORDS[u.email] ?? 'member123'
+  return {
+    users,
+    books: shift(seed.books as BookE[]),
+    copies: shift(seed.copies as CopyE[]),
+    loans: shift(seed.loans as LoanE[]),
+    holds: shift(seed.holds as HoldE[]),
+    fines: shift(seed.fines as FineE[]),
+    reviews: shift(seed.reviews as ReviewE[]),
+    notifications: shift(seed.notifications as NotificationE[]),
+    activities: shift(seed.activities as ActivityE[]),
+    settings: { ...(seed.settings as Settings) },
+    passwords,
+  }
+}
+
+function db(): State {
+  if (state) return state
+  try {
+    const saved = localStorage.getItem(STORE_KEY)
+    if (saved) state = JSON.parse(saved) as State
+  } catch {
+    state = null
+  }
+  if (!state) state = freshState()
+  return state
+}
+
+function save() {
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify(state))
+  } catch {
+    /* storage full or blocked: the demo still works until the page is reloaded */
+  }
+}
+
+/** Puts the sample data back the way it started. */
+export function resetDemo() {
+  state = freshState()
+  save()
+}
+
+function nextId(rows: { id: number }[]) {
+  return rows.reduce((m, r) => Math.max(m, r.id), 0) + 1
+}
+
+// ---------------------------------------------------------------- errors and helpers
+
+class HttpError extends Error {
+  constructor(public status: number, message: string, public fieldErrors?: Record<string, string>) {
+    super(message)
+  }
+}
+const notFound = (what: string) => new HttpError(404, `${what} not found.`)
+const conflict = (msg: string) => new HttpError(409, msg)
+const badRequest = (msg: string) => new HttpError(400, msg)
+const forbidden = (msg = "You don't have access to this.") => new HttpError(403, msg)
+
+function invalid(errors: Record<string, string>) {
+  if (Object.keys(errors).length) throw new HttpError(400, 'Please check the highlighted fields.', errors)
+}
+
+const iso = (t: number | null | undefined) => (t == null ? null : new Date(t).toISOString())
+const money = (n: number) => Math.round(n * 100) / 100
+const lower = (s: string | null | undefined) => (s ?? '').toLowerCase()
+const blankToNull = (s: unknown) => (typeof s === 'string' && s.trim() ? s.trim() : null)
+const isStaff = (u: UserE) => u.role === 'ADMIN' || u.role === 'LIBRARIAN'
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+function clamp(size: unknown) {
+  const n = Number(size)
+  if (!Number.isFinite(n) || n <= 0) return 20
+  return Math.min(n, 100)
+}
+
+function paginate<T, R>(rows: T[], page: unknown, size: unknown, map: (t: T) => R) {
+  const s = clamp(size)
+  const p = Math.max(0, Number(page) || 0)
+  return {
+    content: rows.slice(p * s, p * s + s).map(map),
+    page: p,
+    size: s,
+    totalElements: rows.length,
+    totalPages: Math.ceil(rows.length / s),
+  }
+}
+
+const userById = (id: number) => db().users.find((u) => u.id === id)
+const bookById = (id: number) => db().books.find((b) => b.id === id)
+const copyById = (id: number) => db().copies.find((c) => c.id === id)
+
+function requireUser(id: number) {
+  const u = userById(id)
+  if (!u) throw notFound('Member')
+  return u
+}
+function requireBook(id: number) {
+  const b = bookById(id)
+  if (!b) throw notFound('Book')
+  return b
+}
+
+// ---------------------------------------------------------------- side effects
+
+function notify(userId: number, type: string, title: string, message: string, link: string | null) {
+  const s = db()
+  s.notifications.push({ id: nextId(s.notifications), userId, type, title, message, link, isRead: false, createdAt: Date.now() })
+}
+
+function record(actor: UserE | null, action: string, details: string) {
+  const s = db()
+  s.activities.push({ id: nextId(s.activities), actorId: actor?.id ?? null, actorName: actor?.fullName ?? 'System', action, details: details.slice(0, 500), createdAt: Date.now() })
+}
+
+// ---------------------------------------------------------------- rules
+
+function daysOverdue(dueAt: number, at: number) {
+  if (at <= dueAt) return 0
+  return Math.ceil((at - dueAt) / DAY)
+}
+
+function overdueFine(dueAt: number, at: number) {
+  const { finePerDay, maxFinePerLoan } = db().settings
+  const raw = daysOverdue(dueAt, at) * finePerDay
+  return money(maxFinePerLoan > 0 ? Math.min(raw, maxFinePerLoan) : raw)
+}
+
+function unpaidTotal(memberId: number) {
+  return money(db().fines.filter((f) => f.memberId === memberId && f.status === 'UNPAID').reduce((a, f) => a + f.amount, 0))
+}
+
+function checkCanBorrow(member: UserE) {
+  const s = db().settings
+  if (member.status !== 'ACTIVE') throw conflict(`${member.fullName}'s account is suspended.`)
+  const unpaid = unpaidTotal(member.id)
+  if (s.fineBlockThreshold > 0 && unpaid >= s.fineBlockThreshold) {
+    throw conflict(`${member.fullName} has ${unpaid.toFixed(2)} ${s.currency} in unpaid fines. Fines need to be paid before borrowing.`)
+  }
+}
+
+const ACTIVE_HOLD = ['WAITING', 'READY']
+
+function waitingFor(bookId: number) {
+  return db().holds.some((h) => h.bookId === bookId && h.status === 'WAITING')
+}
+
+function makeReady(h: HoldE, copy: CopyE) {
+  const s = db().settings
+  const now = Date.now()
+  copy.status = 'ON_HOLD_SHELF'
+  h.copyId = copy.id
+  h.status = 'READY'
+  h.readyAt = now
+  h.expiresAt = now + s.holdPickupDays * DAY
+  notify(h.memberId, 'HOLD_READY', `Ready to collect: ${bookById(h.bookId)!.title}`, `Your hold is waiting at the desk for ${s.holdPickupDays} days.`, `/books/${h.bookId}`)
+}
+
+/** Passes a freed copy to the first person waiting for the book, or puts it back on the shelf. */
+function releaseCopy(copy: CopyE): HoldE | null {
+  if (!['AVAILABLE', 'ON_LOAN', 'ON_HOLD_SHELF'].includes(copy.status)) return null
+  const next = db()
+    .holds.filter((h) => h.bookId === copy.bookId && h.status === 'WAITING')
+    .sort((a, b) => a.placedAt - b.placedAt || a.id - b.id)[0]
+  if (next) makeReady(next, copy)
+  else copy.status = 'AVAILABLE'
+  return next ?? null
+}
+
+/** The backend runs these on a timer. Here they run before each request. */
+function runJobs() {
+  const s = db()
+  const now = Date.now()
+  let changed = false
+  for (const h of s.holds.filter((h) => h.status === 'READY' && h.expiresAt != null && h.expiresAt < now)) {
+    const copy = h.copyId ? copyById(h.copyId) : undefined
+    const book = bookById(h.bookId)!
+    h.status = 'EXPIRED'
+    h.copyId = null
+    notify(h.memberId, 'HOLD_EXPIRED', `Hold expired: ${book.title}`, 'The pickup time ran out, so the copy went to the next person.', `/books/${book.id}`)
+    record(null, 'HOLD_EXPIRED', `expired ${userById(h.memberId)!.fullName}'s hold on ${book.title}`)
+    if (copy) {
+      copy.status = 'AVAILABLE'
+      releaseCopy(copy)
+    }
+    changed = true
+  }
+  for (const l of s.loans.filter((l) => l.status === 'ACTIVE')) {
+    const book = bookById(copyById(l.copyId)!.bookId)!
+    if (!l.dueSoonNotified && l.dueAt >= now && l.dueAt <= now + 2 * DAY) {
+      notify(l.memberId, 'DUE_SOON', `Due soon: ${book.title}`, 'Please return or renew it in the next two days.', '/account')
+      l.dueSoonNotified = true
+      changed = true
+    }
+    if (!l.overdueNotified && l.dueAt < now) {
+      notify(l.memberId, 'OVERDUE', `Overdue: ${book.title}`, "This book is past its due date. A daily late fee applies until it's returned.", '/account')
+      l.overdueNotified = true
+      changed = true
+    }
+  }
+  if (changed) save()
+}
+
+// ---------------------------------------------------------------- response shapes
+
+function userDto(u: UserE) {
+  const now = Date.now()
+  const active = db().loans.filter((l) => l.memberId === u.id && l.status === 'ACTIVE')
+  return {
+    id: u.id, email: u.email, fullName: u.fullName, phone: u.phone, role: u.role, cardNumber: u.cardNumber,
+    status: u.status, createdAt: iso(u.createdAt), activeLoans: active.length,
+    overdueLoans: active.filter((l) => l.dueAt < now).length, outstandingFines: unpaidTotal(u.id),
+  }
+}
+
+function loanDto(l: LoanE) {
+  const s = db().settings
+  const now = Date.now()
+  const copy = copyById(l.copyId)!
+  const book = bookById(copy.bookId)!
+  const m = userById(l.memberId)!
+  const active = l.status === 'ACTIVE'
+  const overdue = active && l.dueAt < now
+  const end = active ? now : (l.returnedAt ?? now)
+  return {
+    id: l.id, bookId: book.id, bookTitle: book.title, bookAuthors: book.authors, coverUrl: book.coverUrl,
+    copyId: copy.id, barcode: copy.barcode, memberId: m.id, memberName: m.fullName, memberCard: m.cardNumber,
+    checkedOutAt: iso(l.checkedOutAt), dueAt: iso(l.dueAt), returnedAt: iso(l.returnedAt), renewals: l.renewals,
+    maxRenewals: s.maxRenewals, status: l.status, overdue,
+    daysOverdue: l.status === 'LOST' ? 0 : daysOverdue(l.dueAt, end),
+    accruedFine: active ? overdueFine(l.dueAt, now) : 0,
+    canRenew: active && !overdue && l.renewals < s.maxRenewals && !waitingFor(book.id),
+  }
+}
+
+function holdDto(h: HoldE) {
+  const book = bookById(h.bookId)!
+  const m = userById(h.memberId)!
+  const position = h.status === 'WAITING'
+    ? db().holds.filter((o) => o.bookId === h.bookId && o.status === 'WAITING' && o.placedAt < h.placedAt).length + 1
+    : 0
+  return {
+    id: h.id, bookId: book.id, bookTitle: book.title, bookAuthors: book.authors, coverUrl: book.coverUrl,
+    memberId: m.id, memberName: m.fullName, memberCard: m.cardNumber, status: h.status, placedAt: iso(h.placedAt),
+    readyAt: iso(h.readyAt), expiresAt: iso(h.expiresAt), position,
+    copyBarcode: h.copyId ? (copyById(h.copyId)?.barcode ?? null) : null,
+  }
+}
+
+function fineDto(f: FineE) {
+  const loan = f.loanId ? db().loans.find((l) => l.id === f.loanId) : undefined
+  const title = loan ? bookById(copyById(loan.copyId)!.bookId)!.title : null
+  return {
+    id: f.id, memberId: f.memberId, memberName: userById(f.memberId)!.fullName, loanId: f.loanId, bookTitle: title,
+    amount: f.amount, reason: f.reason, status: f.status, note: f.note, createdAt: iso(f.createdAt), resolvedAt: iso(f.resolvedAt),
+  }
+}
+
+function reviewDto(r: ReviewE, viewer: UserE | null) {
+  return {
+    id: r.id, bookId: r.bookId, rating: r.rating, comment: r.comment, memberName: userById(r.memberId)?.fullName ?? 'Former member',
+    createdAt: iso(r.createdAt), mine: viewer?.id === r.memberId,
+  }
+}
+
+function copyDto(c: CopyE) {
+  const loan = c.status === 'ON_LOAN' ? db().loans.find((l) => l.copyId === c.id && l.status === 'ACTIVE') : undefined
+  return { id: c.id, barcode: c.barcode, status: c.status, shelfLocation: c.shelfLocation, acquiredAt: iso(c.acquiredAt), dueAt: iso(loan?.dueAt) }
+}
+
+function bookSummary(b: BookE) {
+  const copies = db().copies.filter((c) => c.bookId === b.id)
+  return {
+    id: b.id, isbn: b.isbn, title: b.title, subtitle: b.subtitle, authors: b.authors, genre: b.genre, language: b.language,
+    publishedYear: b.publishedYear, coverUrl: b.coverUrl,
+    totalCopies: copies.filter((c) => c.status !== 'LOST' && c.status !== 'WITHDRAWN').length,
+    availableCopies: copies.filter((c) => c.status === 'AVAILABLE').length,
+    averageRating: Math.round(b.ratingAvg * 10) / 10, ratingCount: b.ratingCount,
+  }
+}
+
+const tagList = (b: BookE) => (b.tags ? b.tags.split(';').map((t) => t.trim()).filter(Boolean) : [])
+
+function bookDetail(b: BookE, viewer: UserE | null) {
+  const s = db()
+  const myHold = viewer ? s.holds.find((h) => h.bookId === b.id && h.memberId === viewer.id && ACTIVE_HOLD.includes(h.status)) : undefined
+  const myLoan = viewer ? s.loans.find((l) => l.memberId === viewer.id && l.status === 'ACTIVE' && copyById(l.copyId)!.bookId === b.id) : undefined
+  const myReview = viewer ? s.reviews.find((r) => r.bookId === b.id && r.memberId === viewer.id) : undefined
+  return {
+    ...bookSummary(b), publisher: b.publisher, pages: b.pages, description: b.description, tags: tagList(b),
+    createdAt: iso(b.createdAt),
+    copies: s.copies.filter((c) => c.bookId === b.id).sort((a, c) => a.id - c.id).map(copyDto),
+    holdQueueLength: s.holds.filter((h) => h.bookId === b.id && h.status === 'WAITING').length,
+    myHold: myHold ? holdDto(myHold) : null,
+    myLoan: myLoan ? loanDto(myLoan) : null,
+    myReview: myReview ? reviewDto(myReview, viewer) : null,
+  }
+}
+
+function authResponse(u: UserE) {
+  return { token: `demo.${u.id}.${Date.now()}`, expiresAt: iso(Date.now() + 12 * 3_600_000), user: userDto(u) }
+}
+
+// ---------------------------------------------------------------- actions
+
+function newCard() {
+  for (;;) {
+    const card = `LIB-${100000 + Math.floor(Math.random() * 900000)}`
+    if (!db().users.some((u) => u.cardNumber === card)) return card
+  }
+}
+function newBarcode() {
+  for (;;) {
+    const code = `BC${1000000 + Math.floor(Math.random() * 9000000)}`
+    if (!db().copies.some((c) => c.barcode === code)) return code
+  }
+}
+
+function createUser(body: Record<string, unknown>, role: Role) {
+  const s = db()
+  const errors: Record<string, string> = {}
+  const fullName = blankToNull(body.fullName)
+  const email = lower(blankToNull(body.email))
+  const password = typeof body.password === 'string' ? body.password : ''
+  if (!fullName) errors.fullName = 'Enter a name'
+  if (!email) errors.email = 'Enter an email address'
+  else if (!EMAIL.test(email)) errors.email = 'Enter a valid email address'
+  if (password.length < 8) errors.password = 'Use at least 8 characters'
+  invalid(errors)
+  if (s.users.some((u) => u.email === email)) throw conflict('An account with this email already exists.')
+  const u: UserE = { id: nextId(s.users), email, fullName: fullName!, phone: blankToNull(body.phone), role, cardNumber: newCard(), status: 'ACTIVE', createdAt: Date.now() }
+  s.users.push(u)
+  s.passwords[email] = password
+  return u
+}
+
+function lend(member: UserE, copy: CopyE, staff: UserE) {
+  const s = db()
+  checkCanBorrow(member)
+  const active = s.loans.filter((l) => l.memberId === member.id && l.status === 'ACTIVE').length
+  if (active >= s.settings.maxActiveLoans) throw conflict(`${member.fullName} already has ${active} books out, the most allowed.`)
+  const book = bookById(copy.bookId)!
+  const memberHold = s.holds.find((h) => h.bookId === book.id && h.memberId === member.id && ACTIVE_HOLD.includes(h.status))
+  if (copy.status === 'ON_HOLD_SHELF') {
+    const reserved = s.holds.find((h) => h.copyId === copy.id && h.status === 'READY')
+    if (reserved && reserved.memberId !== member.id) throw conflict(`This copy is on the hold shelf for ${userById(reserved.memberId)!.fullName}.`)
+  } else if (copy.status === 'ON_LOAN') {
+    throw conflict('This copy is already on loan. Return it first.')
+  } else if (copy.status !== 'AVAILABLE') {
+    throw conflict(`This copy is marked ${copy.status.toLowerCase().replace('_', ' ')} and can't be lent.`)
+  }
+  if (memberHold) {
+    const reservedCopy = memberHold.copyId ? copyById(memberHold.copyId) : undefined
+    memberHold.status = 'FULFILLED'
+    memberHold.copyId = null
+    if (reservedCopy && reservedCopy.id !== copy.id) {
+      reservedCopy.status = 'AVAILABLE'
+      releaseCopy(reservedCopy)
+    }
+  }
+  const now = Date.now()
+  const loan: LoanE = { id: nextId(s.loans), copyId: copy.id, memberId: member.id, checkedOutAt: now, dueAt: now + s.settings.loanDays * DAY, returnedAt: null, renewals: 0, status: 'ACTIVE', dueSoonNotified: false, overdueNotified: false }
+  copy.status = 'ON_LOAN'
+  book.loanCount++
+  s.loans.push(loan)
+  record(staff, 'CHECKOUT', `checked out ${book.title} to ${member.fullName}`)
+  return loan
+}
+
+function newFine(memberId: number, loanId: number | null, amount: number, reason: string, note: string | null) {
+  const s = db()
+  const f: FineE = { id: nextId(s.fines), memberId, loanId, amount: money(amount), reason, status: 'UNPAID', note, createdAt: Date.now(), resolvedAt: null }
+  s.fines.push(f)
+  return f
+}
+
+function doReturn(loan: LoanE, staff: UserE) {
+  if (loan.status !== 'ACTIVE') throw conflict('This loan has already ended.')
+  const s = db().settings
+  const now = Date.now()
+  const copy = copyById(loan.copyId)!
+  const book = bookById(copy.bookId)!
+  const member = userById(loan.memberId)!
+  loan.returnedAt = now
+  loan.status = 'RETURNED'
+  let fine: FineE | null = null
+  const amount = overdueFine(loan.dueAt, now)
+  if (amount > 0) {
+    const days = daysOverdue(loan.dueAt, now)
+    const label = `${days} ${days === 1 ? 'day' : 'days'}`
+    fine = newFine(member.id, loan.id, amount, 'OVERDUE', `${label} late`)
+    notify(member.id, 'FINE', `Late fee for ${book.title}`, `A fine of ${amount.toFixed(2)} ${s.currency} was added because the book came back ${label} late.`, '/account')
+  }
+  const ready = releaseCopy(copy)
+  record(staff, 'RETURN', `checked in ${book.title} from ${member.fullName}`)
+  return { loan: loanDto(loan), fine: fine ? fineDto(fine) : null, holdReadyFor: ready ? { holdId: ready.id, memberName: userById(ready.memberId)!.fullName } : null }
+}
+
+function refreshRating(bookId: number) {
+  const b = bookById(bookId)!
+  const rs = db().reviews.filter((r) => r.bookId === bookId)
+  b.ratingCount = rs.length
+  b.ratingAvg = rs.length ? rs.reduce((a, r) => a + r.rating, 0) / rs.length : 0
+}
+
+function normalizeIsbn(isbn: unknown) {
+  const v = blankToNull(isbn)
+  return v ? v.replace(/[^0-9Xx]/g, '').toUpperCase() || null : null
+}
+
+function applyBook(b: BookE, body: Record<string, unknown>) {
+  const errors: Record<string, string> = {}
+  if (!blankToNull(body.title)) errors.title = 'Enter a title'
+  if (!blankToNull(body.authors)) errors.authors = 'Enter at least one author'
+  invalid(errors)
+  const isbn = normalizeIsbn(body.isbn)
+  if (isbn && db().books.some((o) => o.id !== b.id && o.isbn === isbn)) throw conflict('A book with this ISBN is already in the catalogue.')
+  const num = (v: unknown) => (v === null || v === undefined || v === '' ? null : Number(v))
+  b.isbn = isbn
+  b.title = String(body.title).trim()
+  b.subtitle = blankToNull(body.subtitle)
+  b.authors = String(body.authors).split(',').map((a) => a.trim()).filter(Boolean).join(', ')
+  b.publisher = blankToNull(body.publisher)
+  b.publishedYear = num(body.publishedYear)
+  b.genre = blankToNull(body.genre)
+  b.language = blankToNull(body.language)
+  b.pages = num(body.pages)
+  b.description = blankToNull(body.description)
+  b.coverUrl = blankToNull(body.coverUrl)
+  const tags = Array.isArray(body.tags) ? body.tags.map((t) => String(t).trim()).filter(Boolean) : []
+  b.tags = tags.length ? tags.join(';') : null
+  b.updatedAt = Date.now()
+}
+
+function addCopies(book: BookE, count: number, shelf: string | null) {
+  const s = db()
+  const added: CopyE[] = []
+  for (let i = 0; i < count; i++) {
+    const c: CopyE = { id: nextId(s.copies), bookId: book.id, barcode: newBarcode(), status: 'AVAILABLE', shelfLocation: shelf, acquiredAt: Date.now() }
+    s.copies.push(c)
+    added.push(c)
+    releaseCopy(c)
+  }
+  return added
+}
+
+// ---------------------------------------------------------------- CSV
+
+const CSV_HEADER = ['isbn', 'title', 'subtitle', 'authors', 'publisher', 'publishedYear', 'genre', 'language', 'pages', 'description', 'coverUrl', 'tags', 'copies']
+
+function quote(v: unknown) {
+  if (v === null || v === undefined) return ''
+  let s = String(v)
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+}
+
+function parseCsv(text: string): string[][] {
+  const rows: string[][] = []
+  let row: string[] = []
+  let field = ''
+  let inQuotes = false
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') { field += '"'; i++ } else inQuotes = false
+      } else field += ch
+    } else if (ch === '"') inQuotes = true
+    else if (ch === ',') { row.push(field); field = '' }
+    else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && text[i + 1] === '\n') i++
+      row.push(field); rows.push(row); row = []; field = ''
+    } else field += ch
+  }
+  if (field || row.length) { row.push(field); rows.push(row) }
+  return rows.filter((r) => r.some((c) => c.trim()))
+}
+
+function exportCsv() {
+  const lines = [CSV_HEADER.join(',')]
+  for (const b of [...db().books].sort((a, c) => a.title.localeCompare(c.title))) {
+    const s = bookSummary(b)
+    lines.push([b.isbn, b.title, b.subtitle, b.authors, b.publisher, b.publishedYear, b.genre, b.language, b.pages, b.description, b.coverUrl, b.tags, s.totalCopies].map(quote).join(','))
+  }
+  return '﻿' + lines.join('\r\n') + '\r\n'
+}
+
+function importCsv(text: string, actor: UserE) {
+  const rows = parseCsv(text.replace(/^﻿/, ''))
+  if (!rows.length) throw badRequest('The file is empty.')
+  const header = rows[0].map((h) => h.trim())
+  const col = (name: string) => header.findIndex((h) => h.toLowerCase() === name.toLowerCase())
+  if (col('title') < 0 || col('authors') < 0) throw badRequest('The file needs at least a title and an authors column.')
+  let imported = 0
+  let skipped = 0
+  const errors: string[] = []
+  const s = db()
+  rows.slice(1).forEach((r, i) => {
+    const get = (name: string) => { const c = col(name); return c >= 0 ? (r[c] ?? '').trim() : '' }
+    const line = i + 2
+    try {
+      const isbn = normalizeIsbn(get('isbn'))
+      if (isbn && s.books.some((b) => b.isbn === isbn)) throw new Error('a book with this ISBN is already in the catalogue')
+      const b = { id: nextId(s.books), loanCount: 0, ratingAvg: 0, ratingCount: 0, createdAt: Date.now() } as BookE
+      applyBook(b, {
+        isbn, title: get('title'), subtitle: get('subtitle'), authors: get('authors'), publisher: get('publisher'),
+        publishedYear: get('publishedYear') || null, genre: get('genre'), language: get('language'), pages: get('pages') || null,
+        description: get('description'), coverUrl: get('coverUrl'), tags: get('tags').split(';'),
+      })
+      s.books.push(b)
+      addCopies(b, Math.max(0, Math.min(50, Number(get('copies') || 1) || 0)), null)
+      imported++
+    } catch (e) {
+      skipped++
+      const msg = e instanceof HttpError && e.fieldErrors ? Object.values(e.fieldErrors).join(', ') : (e as Error).message
+      if (errors.length < 50) errors.push(`Row ${line}: ${msg}`)
+    }
+  })
+  record(actor, 'IMPORT', `imported ${imported} ${imported === 1 ? 'book' : 'books'} from a CSV file`)
+  return { imported, skipped, errors }
+}
+
+// ---------------------------------------------------------------- dashboard
+
+const dayKey = (t: number) => new Intl.DateTimeFormat('en-CA', { timeZone: ZONE }).format(new Date(t))
+
+function dashboard() {
+  const s = db()
+  const now = Date.now()
+  const today = dayKey(now)
+  const active = s.loans.filter((l) => l.status === 'ACTIVE')
+  const days: { date: string; checkouts: number; returns: number }[] = []
+  for (let i = 29; i >= 0; i--) days.push({ date: dayKey(now - i * DAY), checkouts: 0, returns: 0 })
+  const byDate = new Map(days.map((d) => [d.date, d]))
+  for (const l of s.loans) {
+    const c = byDate.get(dayKey(l.checkedOutAt))
+    if (c) c.checkouts++
+    if (l.status === 'RETURNED' && l.returnedAt) {
+      const r = byDate.get(dayKey(l.returnedAt))
+      if (r) r.returns++
+    }
+  }
+  const counts = new Map<number, number>()
+  for (const l of s.loans.filter((l) => l.checkedOutAt > now - 90 * DAY)) {
+    const bookId = copyById(l.copyId)!.bookId
+    counts.set(bookId, (counts.get(bookId) ?? 0) + 1)
+  }
+  const popularBooks = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id, loans]) => {
+    const b = bookById(id)!
+    return { bookId: b.id, title: b.title, authors: b.authors, coverUrl: b.coverUrl, loans }
+  })
+  const recentActivity = [...s.activities].sort((a, b) => b.createdAt - a.createdAt || b.id - a.id).slice(0, 15)
+    .map((a) => ({ id: a.id, actorName: a.actorName, action: a.action, details: a.details, createdAt: iso(a.createdAt) }))
+  return {
+    totals: {
+      titles: s.books.length,
+      copies: s.copies.filter((c) => c.status !== 'LOST' && c.status !== 'WITHDRAWN').length,
+      availableCopies: s.copies.filter((c) => c.status === 'AVAILABLE').length,
+      members: s.users.filter((u) => u.role === 'MEMBER').length,
+      activeLoans: active.length,
+      overdueLoans: active.filter((l) => l.dueAt < now).length,
+      dueToday: active.filter((l) => l.dueAt >= now && dayKey(l.dueAt) === today).length,
+      holdsWaiting: s.holds.filter((h) => h.status === 'WAITING').length,
+      holdsReady: s.holds.filter((h) => h.status === 'READY').length,
+      outstandingFines: money(s.fines.filter((f) => f.status === 'UNPAID').reduce((a, f) => a + f.amount, 0)),
+    },
+    loansByDay: days,
+    popularBooks,
+    genreBreakdown: genres(),
+    recentActivity,
+  }
+}
+
+function genres() {
+  const counts = new Map<string, number>()
+  for (const b of db().books) if (b.genre) counts.set(b.genre, (counts.get(b.genre) ?? 0) + 1)
+  return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([genre, count]) => ({ genre, count }))
+}
+
+// ---------------------------------------------------------------- routing
+
+type Q = URLSearchParams
+type Body = Record<string, unknown>
+interface Ctx { method: string; path: string; q: Q; body: Body; form: FormData | null; viewer: UserE | null }
+
+function requireViewer(ctx: Ctx) {
+  if (!ctx.viewer) throw new HttpError(401, 'Please sign in.')
+  return ctx.viewer
+}
+function requireStaff(ctx: Ctx) {
+  const v = requireViewer(ctx)
+  if (!isStaff(v)) throw forbidden()
+  return v
+}
+function requireAdmin(ctx: Ctx) {
+  const v = requireViewer(ctx)
+  if (v.role !== 'ADMIN') throw forbidden()
+  return v
+}
+
+type Handler = (ctx: Ctx, id: number, raw: string) => unknown | Promise<unknown>
+const routes: [string, RegExp, Handler][] = []
+const on = (method: string, pattern: string, h: Handler) =>
+  routes.push([method, new RegExp('^' + pattern.replace(':id', '(\\d+)').replace(':s', '([^/]+)') + '$'), h])
+
+const NO_CONTENT = Symbol('no content')
+const CREATED = Symbol('created')
+const created = (body: unknown) => ({ [CREATED]: true, body })
+
+// auth
+on('POST', '/auth/login', (ctx) => {
+  const email = lower(String(ctx.body.email ?? '').trim())
+  const u = db().users.find((x) => x.email === email)
+  if (!u || db().passwords[email] !== ctx.body.password) throw new HttpError(401, "That email and password don't match an account.")
+  if (u.status !== 'ACTIVE') throw forbidden('This account is suspended. Please contact the library.')
+  return authResponse(u)
+})
+on('POST', '/auth/register', (ctx) => {
+  const u = createUser(ctx.body, 'MEMBER')
+  record(u, 'REGISTER', 'joined the library')
+  return created(authResponse(u))
+})
+on('GET', '/auth/me', (ctx) => userDto(requireViewer(ctx)))
+on('PUT', '/auth/me', (ctx) => {
+  const v = requireViewer(ctx)
+  const name = blankToNull(ctx.body.fullName)
+  invalid(name ? {} : { fullName: 'Enter your name' })
+  v.fullName = name!
+  v.phone = blankToNull(ctx.body.phone)
+  return userDto(v)
+})
+on('POST', '/auth/me/password', (ctx) => {
+  const v = requireViewer(ctx)
+  const next = String(ctx.body.newPassword ?? '')
+  invalid(next.length >= 8 ? {} : { newPassword: 'Use at least 8 characters' })
+  if (db().passwords[v.email] !== ctx.body.currentPassword) throw badRequest("Your current password isn't right.")
+  db().passwords[v.email] = next
+  return NO_CONTENT
+})
+
+// books
+on('GET', '/books', (ctx) => {
+  const { q } = ctx
+  let rows = [...db().books]
+  const text = q.get('q')?.trim().toLowerCase()
+  if (text) {
+    for (const word of text.split(/\s+/)) {
+      rows = rows.filter((b) => [b.title, b.authors, b.subtitle, b.isbn, b.tags].some((f) => lower(f).includes(word)))
+    }
+  }
+  const genre = q.get('genre')?.trim().toLowerCase()
+  if (genre) rows = rows.filter((b) => lower(b.genre) === genre)
+  const language = q.get('language')?.trim().toLowerCase()
+  if (language) rows = rows.filter((b) => lower(b.language) === language)
+  const from = q.get('yearFrom')
+  if (from) rows = rows.filter((b) => b.publishedYear != null && b.publishedYear >= Number(from))
+  const to = q.get('yearTo')
+  if (to) rows = rows.filter((b) => b.publishedYear != null && b.publishedYear <= Number(to))
+  if (q.get('available') === 'true') rows = rows.filter((b) => db().copies.some((c) => c.bookId === b.id && c.status === 'AVAILABLE'))
+  const byTitle = (a: BookE, b: BookE) => a.title.localeCompare(b.title)
+  const sorts: Record<string, (a: BookE, b: BookE) => number> = {
+    title: byTitle,
+    newest: (a, b) => (b.publishedYear ?? -1e9) - (a.publishedYear ?? -1e9) || byTitle(a, b),
+    popular: (a, b) => b.loanCount - a.loanCount || byTitle(a, b),
+    rating: (a, b) => b.ratingAvg - a.ratingAvg || b.ratingCount - a.ratingCount || byTitle(a, b),
+  }
+  rows.sort(sorts[q.get('sort') ?? ''] ?? ((a, b) => b.createdAt - a.createdAt || b.id - a.id))
+  return paginate(rows, q.get('page'), q.get('size'), bookSummary)
+})
+on('GET', '/books/genres', () => genres())
+on('GET', '/books/export', (ctx) => {
+  requireStaff(ctx)
+  return new Response(exportCsv(), { status: 200, headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="shelfwise-catalogue.csv"' } })
+})
+on('POST', '/books/import', async (ctx) => {
+  const v = requireStaff(ctx)
+  const file = ctx.form?.get('file')
+  if (!(file instanceof Blob)) throw badRequest('Choose a CSV file to import.')
+  return importCsv(await file.text(), v)
+})
+on('GET', '/books/:id', (ctx, id) => bookDetail(requireBook(id), ctx.viewer))
+on('GET', '/books/:id/similar', (_ctx, id) => {
+  const b = requireBook(id)
+  const author = b.authors.split(',')[0].trim().toLowerCase()
+  return db().books
+    .filter((o) => o.id !== id && ((b.genre && o.genre === b.genre) || lower(o.authors).includes(author)))
+    .sort((x, y) => y.loanCount - x.loanCount || y.ratingAvg - x.ratingAvg)
+    .slice(0, 6)
+    .map(bookSummary)
+})
+on('POST', '/books', (ctx) => {
+  const v = requireStaff(ctx)
+  const s = db()
+  const b = { id: nextId(s.books), loanCount: 0, ratingAvg: 0, ratingCount: 0, createdAt: Date.now() } as BookE
+  applyBook(b, ctx.body)
+  s.books.push(b)
+  const count = ctx.body.copies == null ? 1 : Math.max(0, Math.min(50, Number(ctx.body.copies)))
+  addCopies(b, count, blankToNull(ctx.body.shelfLocation))
+  record(v, 'BOOK_ADDED', `added ${b.title} to the catalogue`)
+  return created(bookDetail(b, v))
+})
+on('PUT', '/books/:id', (ctx, id) => {
+  const v = requireStaff(ctx)
+  const b = requireBook(id)
+  applyBook(b, ctx.body)
+  record(v, 'BOOK_UPDATED', `updated ${b.title}`)
+  return bookDetail(b, v)
+})
+on('DELETE', '/books/:id', (ctx, id) => {
+  const v = requireStaff(ctx)
+  const s = db()
+  const b = requireBook(id)
+  const copyIds = new Set(s.copies.filter((c) => c.bookId === id).map((c) => c.id))
+  const loans = s.loans.filter((l) => copyIds.has(l.copyId))
+  if (loans.some((l) => l.status === 'ACTIVE')) throw conflict('Some copies of this book are on loan. Wait until they are returned.')
+  if (loans.length) throw conflict('This book has lending history. Withdraw its copies instead of deleting it.')
+  s.holds = s.holds.filter((h) => h.bookId !== id)
+  s.reviews = s.reviews.filter((r) => r.bookId !== id)
+  s.copies = s.copies.filter((c) => c.bookId !== id)
+  s.books = s.books.filter((x) => x.id !== id)
+  record(v, 'BOOK_DELETED', `removed ${b.title} from the catalogue`)
+  return NO_CONTENT
+})
+on('POST', '/books/:id/copies', (ctx, id) => {
+  const v = requireStaff(ctx)
+  const b = requireBook(id)
+  const count = Number(ctx.body.count ?? 1)
+  invalid(count >= 1 && count <= 50 ? {} : { count: 'Add between 1 and 50 copies' })
+  const added = addCopies(b, count, blankToNull(ctx.body.shelfLocation))
+  record(v, 'COPIES_ADDED', `added ${count} ${count === 1 ? 'copy' : 'copies'} of ${b.title}`)
+  return created(added.map(copyDto))
+})
+on('PATCH', '/copies/:id', (ctx, id) => {
+  requireStaff(ctx)
+  const c = copyById(id)
+  if (!c) throw notFound('Copy')
+  const status = ctx.body.status as string | undefined
+  if (status && status !== c.status) {
+    if (!['AVAILABLE', 'DAMAGED', 'LOST', 'WITHDRAWN'].includes(status)) throw badRequest('Use checkout, return or holds to change that status.')
+    if (c.status === 'ON_LOAN') throw conflict('This copy is on loan. Return it or mark the loan lost first.')
+    if (c.status === 'ON_HOLD_SHELF') {
+      const h = db().holds.find((x) => x.copyId === c.id && x.status === 'READY')
+      if (h) { h.status = 'WAITING'; h.copyId = null; h.readyAt = null; h.expiresAt = null }
+    }
+    c.status = status
+    if (status === 'AVAILABLE') releaseCopy(c)
+  }
+  if ('shelfLocation' in ctx.body) c.shelfLocation = blankToNull(ctx.body.shelfLocation)
+  return copyDto(c)
+})
+on('DELETE', '/copies/:id', (ctx, id) => {
+  requireStaff(ctx)
+  const s = db()
+  const c = copyById(id)
+  if (!c) throw notFound('Copy')
+  if (c.status === 'ON_LOAN') throw conflict('This copy is on loan.')
+  if (s.loans.some((l) => l.copyId === id)) throw conflict('This copy has lending history. Mark it withdrawn instead.')
+  s.copies = s.copies.filter((x) => x.id !== id)
+  return NO_CONTENT
+})
+on('GET', '/books/:id/reviews', (ctx, id) => {
+  requireBook(id)
+  return db().reviews.filter((r) => r.bookId === id).sort((a, b) => b.createdAt - a.createdAt).map((r) => reviewDto(r, ctx.viewer))
+})
+on('POST', '/books/:id/reviews', (ctx, id) => {
+  const v = requireViewer(ctx)
+  const b = requireBook(id)
+  const rating = Number(ctx.body.rating)
+  invalid(Number.isInteger(rating) && rating >= 1 && rating <= 5 ? {} : { rating: 'Choose 1 to 5 stars' })
+  const s = db()
+  let r = s.reviews.find((x) => x.bookId === id && x.memberId === v.id)
+  if (r) {
+    r.rating = rating
+    r.comment = blankToNull(ctx.body.comment)
+    r.createdAt = Date.now()
+  } else {
+    r = { id: nextId(s.reviews), bookId: id, memberId: v.id, rating, comment: blankToNull(ctx.body.comment), createdAt: Date.now() }
+    s.reviews.push(r)
+  }
+  refreshRating(b.id)
+  return reviewDto(r, v)
+})
+on('DELETE', '/reviews/:id', (ctx, id) => {
+  const v = requireViewer(ctx)
+  const s = db()
+  const r = s.reviews.find((x) => x.id === id)
+  if (!r) throw notFound('Review')
+  if (!isStaff(v) && r.memberId !== v.id) throw forbidden('You can only delete your own review.')
+  s.reviews = s.reviews.filter((x) => x.id !== id)
+  refreshRating(r.bookId)
+  return NO_CONTENT
+})
+
+// users
+on('GET', '/users', (ctx) => {
+  requireStaff(ctx)
+  const text = ctx.q.get('q')?.trim().toLowerCase()
+  const role = ctx.q.get('role')
+  const status = ctx.q.get('status')
+  const rows = db().users
+    .filter((u) => !text || [u.fullName, u.email, u.cardNumber].some((f) => f.toLowerCase().includes(text)))
+    .filter((u) => !role || u.role === role)
+    .filter((u) => !status || u.status === status)
+    .sort((a, b) => a.fullName.localeCompare(b.fullName))
+  return paginate(rows, ctx.q.get('page'), ctx.q.get('size'), userDto)
+})
+on('GET', '/users/by-card/:s', (ctx, _id, card) => {
+  requireStaff(ctx)
+  const u = db().users.find((x) => x.cardNumber.toLowerCase() === decodeURIComponent(card).trim().toLowerCase())
+  if (!u) throw new HttpError(404, 'No member has this card number.')
+  return userDto(u)
+})
+on('GET', '/users/:id', (ctx, id) => {
+  requireStaff(ctx)
+  return userDto(requireUser(id))
+})
+on('POST', '/users', (ctx) => {
+  const v = requireStaff(ctx)
+  const role = (ctx.body.role as Role) || 'MEMBER'
+  if (role !== 'MEMBER' && v.role !== 'ADMIN') throw forbidden('Only an admin can create staff accounts.')
+  const u = createUser(ctx.body, role)
+  record(v, 'MEMBER_ADDED', `added ${u.fullName} as a ${role.toLowerCase()}`)
+  return created(userDto(u))
+})
+on('PUT', '/users/:id', (ctx, id) => {
+  const v = requireStaff(ctx)
+  const u = requireUser(id)
+  const name = blankToNull(ctx.body.fullName)
+  invalid(name ? {} : { fullName: 'Enter a name' })
+  const role = ctx.body.role as Role | undefined
+  if (role && role !== u.role) {
+    if (v.role !== 'ADMIN') throw forbidden('Only an admin can change roles.')
+    if (u.id === v.id) throw conflict("You can't change your own role.")
+    if (u.role === 'ADMIN' && db().users.filter((x) => x.role === 'ADMIN').length <= 1) throw conflict('The library needs at least one admin.')
+  }
+  if (isStaff(u) && v.role !== 'ADMIN' && u.id !== v.id) throw forbidden('Only an admin can edit staff accounts.')
+  const status = ctx.body.status as UserE['status'] | undefined
+  if (status === 'SUSPENDED' && u.id === v.id) throw conflict("You can't suspend your own account.")
+  u.fullName = name!
+  u.phone = blankToNull(ctx.body.phone)
+  if (status) u.status = status
+  if (role) u.role = role
+  return userDto(u)
+})
+on('DELETE', '/users/:id', (ctx, id) => {
+  const v = requireAdmin(ctx)
+  const s = db()
+  const u = requireUser(id)
+  if (u.id === v.id) throw conflict("You can't delete your own account.")
+  if (s.loans.some((l) => l.memberId === id && l.status === 'ACTIVE')) throw conflict('This member still has books on loan.')
+  if (unpaidTotal(id) > 0) throw conflict('This member has unpaid fines.')
+  if (s.loans.some((l) => l.memberId === id)) throw conflict('This member has lending history. Suspend the account instead.')
+  s.users = s.users.filter((x) => x.id !== id)
+  s.holds = s.holds.filter((h) => h.memberId !== id)
+  s.notifications = s.notifications.filter((n) => n.userId !== id)
+  return NO_CONTENT
+})
+
+// loans
+on('GET', '/loans', (ctx) => {
+  requireStaff(ctx)
+  const now = Date.now()
+  const st = (ctx.q.get('status') ?? 'ACTIVE').toUpperCase()
+  const memberId = ctx.q.get('memberId')
+  const text = ctx.q.get('q')?.trim().toLowerCase()
+  let rows = db().loans.filter((l) => {
+    if (st === 'OVERDUE') return l.status === 'ACTIVE' && l.dueAt < now
+    if (st === 'RETURNED' || st === 'LOST') return l.status === st
+    if (st === 'ALL') return true
+    return l.status === 'ACTIVE'
+  })
+  if (memberId) rows = rows.filter((l) => l.memberId === Number(memberId))
+  if (text) {
+    rows = rows.filter((l) => {
+      const c = copyById(l.copyId)!
+      const m = userById(l.memberId)!
+      return [bookById(c.bookId)!.title, m.fullName, c.barcode, m.cardNumber].some((f) => f.toLowerCase().includes(text))
+    })
+  }
+  rows.sort(st === 'ACTIVE' || st === 'OVERDUE' ? (a, b) => a.dueAt - b.dueAt || a.id - b.id : (a, b) => b.checkedOutAt - a.checkedOutAt || b.id - a.id)
+  return paginate(rows, ctx.q.get('page'), ctx.q.get('size'), loanDto)
+})
+on('POST', '/loans/checkout', (ctx) => {
+  const v = requireStaff(ctx)
+  const barcode = blankToNull(ctx.body.barcode)
+  invalid(barcode ? {} : { barcode: 'Scan or type a barcode' })
+  let member: UserE | undefined
+  if (ctx.body.memberId != null) member = requireUser(Number(ctx.body.memberId))
+  else if (blankToNull(ctx.body.cardNumber)) {
+    const card = String(ctx.body.cardNumber).trim().toLowerCase()
+    member = db().users.find((u) => u.cardNumber.toLowerCase() === card)
+    if (!member) throw new HttpError(404, 'No member has this card number.')
+  } else throw badRequest('Choose a member or scan their library card.')
+  const copy = db().copies.find((c) => c.barcode.toLowerCase() === barcode!.toLowerCase())
+  if (!copy) throw new HttpError(404, 'No copy has this barcode.')
+  return created(loanDto(lend(member, copy, v)))
+})
+on('POST', '/loans/return', (ctx) => {
+  const v = requireStaff(ctx)
+  const barcode = blankToNull(ctx.body.barcode)
+  invalid(barcode ? {} : { barcode: 'Scan or type a barcode' })
+  const copy = db().copies.find((c) => c.barcode.toLowerCase() === barcode!.toLowerCase())
+  if (!copy) throw new HttpError(404, 'No copy has this barcode.')
+  const loan = db().loans.find((l) => l.copyId === copy.id && l.status === 'ACTIVE')
+  if (!loan) throw conflict("This copy isn't on loan.")
+  return doReturn(loan, v)
+})
+const requireLoan = (id: number) => {
+  const l = db().loans.find((x) => x.id === id)
+  if (!l) throw notFound('Loan')
+  return l
+}
+on('POST', '/loans/:id/renew', (ctx, id) => {
+  const v = requireViewer(ctx)
+  const s = db().settings
+  const loan = requireLoan(id)
+  const own = loan.memberId === v.id
+  if (!isStaff(v) && !own) throw notFound('Loan')
+  const book = bookById(copyById(loan.copyId)!.bookId)!
+  if (loan.status !== 'ACTIVE') throw conflict('This loan has already ended.')
+  if (loan.dueAt < Date.now()) throw conflict("Overdue books can't be renewed. Please return it.")
+  if (loan.renewals >= s.maxRenewals) throw conflict(`This book has been renewed the most times allowed (${s.maxRenewals}).`)
+  if (waitingFor(book.id)) throw conflict("Someone is waiting for this book, so it can't be renewed.")
+  checkCanBorrow(userById(loan.memberId)!)
+  loan.dueAt += s.renewalDays * DAY
+  loan.renewals++
+  loan.dueSoonNotified = false
+  record(v, 'RENEW', own ? `renewed ${book.title}` : `renewed ${book.title} for ${userById(loan.memberId)!.fullName}`)
+  return loanDto(loan)
+})
+on('POST', '/loans/:id/return', (ctx, id) => doReturn(requireLoan(id), requireStaff(ctx)))
+on('POST', '/loans/:id/lost', (ctx, id) => {
+  const v = requireStaff(ctx)
+  const s = db().settings
+  const loan = requireLoan(id)
+  if (loan.status !== 'ACTIVE') throw conflict('This loan has already ended.')
+  const copy = copyById(loan.copyId)!
+  const book = bookById(copy.bookId)!
+  const member = userById(loan.memberId)!
+  loan.status = 'LOST'
+  loan.returnedAt = Date.now()
+  copy.status = 'LOST'
+  if (s.lostItemFee > 0) {
+    newFine(member.id, loan.id, s.lostItemFee, 'LOST', `Lost copy ${copy.barcode}`)
+    notify(member.id, 'FINE', `Lost item fee for ${book.title}`, `A replacement fee of ${s.lostItemFee.toFixed(2)} ${s.currency} was added.`, '/account')
+  }
+  record(v, 'LOST', `marked ${book.title} lost by ${member.fullName}`)
+  return loanDto(loan)
+})
+
+// holds
+on('GET', '/holds', (ctx) => {
+  requireStaff(ctx)
+  const st = (ctx.q.get('status') ?? '').toUpperCase()
+  const statuses = st === 'WAITING' || st === 'READY' ? [st] : st === 'ALL' ? ['WAITING', 'READY', 'FULFILLED', 'CANCELLED', 'EXPIRED'] : ['FULFILLED', 'CANCELLED', 'EXPIRED'].includes(st) ? [st] : ACTIVE_HOLD
+  const memberId = ctx.q.get('memberId')
+  const rows = db().holds
+    .filter((h) => statuses.includes(h.status) && (!memberId || h.memberId === Number(memberId)))
+    .sort((a, b) => a.status.localeCompare(b.status) || a.placedAt - b.placedAt)
+  return paginate(rows, ctx.q.get('page'), ctx.q.get('size'), holdDto)
+})
+on('POST', '/holds', (ctx) => {
+  const v = requireViewer(ctx)
+  const s = db()
+  let member = v
+  if (ctx.body.memberId != null && Number(ctx.body.memberId) !== v.id) {
+    if (!isStaff(v)) throw forbidden('You can only place holds for yourself.')
+    member = requireUser(Number(ctx.body.memberId))
+  }
+  const book = requireBook(Number(ctx.body.bookId))
+  const self = member.id === v.id
+  checkCanBorrow(member)
+  if (s.holds.some((h) => h.bookId === book.id && h.memberId === member.id && ACTIVE_HOLD.includes(h.status))) {
+    throw conflict(self ? 'You already have a hold on this book.' : `${member.fullName} already has a hold on this book.`)
+  }
+  if (s.loans.some((l) => l.memberId === member.id && l.status === 'ACTIVE' && copyById(l.copyId)!.bookId === book.id)) {
+    throw conflict(self ? 'You already have this book on loan.' : `${member.fullName} already has this book on loan.`)
+  }
+  if (!s.copies.some((c) => c.bookId === book.id && c.status !== 'LOST' && c.status !== 'WITHDRAWN')) {
+    throw conflict('The library has no copies of this book to reserve.')
+  }
+  const h: HoldE = { id: nextId(s.holds), bookId: book.id, memberId: member.id, copyId: null, status: 'WAITING', placedAt: Date.now(), readyAt: null, expiresAt: null }
+  s.holds.push(h)
+  const ahead = s.holds.filter((o) => o.bookId === book.id && o.status === 'WAITING' && o.placedAt < h.placedAt).length
+  const free = ahead > 0 ? undefined : s.copies.filter((c) => c.bookId === book.id && c.status === 'AVAILABLE').sort((a, b) => a.id - b.id)[0]
+  if (free) makeReady(h, free)
+  record(v, 'HOLD_PLACED', self ? `placed a hold on ${book.title}` : `placed a hold on ${book.title} for ${member.fullName}`)
+  return created(holdDto(h))
+})
+on('DELETE', '/holds/:id', (ctx, id) => {
+  const v = requireViewer(ctx)
+  const h = db().holds.find((x) => x.id === id)
+  if (!h || (!isStaff(v) && h.memberId !== v.id)) throw notFound('Hold')
+  if (!ACTIVE_HOLD.includes(h.status)) throw conflict('This hold is no longer active.')
+  const copy = h.copyId ? copyById(h.copyId) : undefined
+  h.status = 'CANCELLED'
+  h.copyId = null
+  if (copy) {
+    copy.status = 'AVAILABLE'
+    releaseCopy(copy)
+  }
+  const title = bookById(h.bookId)!.title
+  record(v, 'HOLD_CANCELLED', h.memberId === v.id ? `cancelled a hold on ${title}` : `cancelled ${userById(h.memberId)!.fullName}'s hold on ${title}`)
+  return NO_CONTENT
+})
+on('POST', '/holds/:id/checkout', (ctx, id) => {
+  const v = requireStaff(ctx)
+  const h = db().holds.find((x) => x.id === id)
+  if (!h) throw notFound('Hold')
+  if (h.status !== 'READY' || !h.copyId) throw conflict("This hold isn't ready for pickup yet.")
+  return created(loanDto(lend(userById(h.memberId)!, copyById(h.copyId)!, v)))
+})
+
+// fines
+on('GET', '/fines', (ctx) => {
+  requireStaff(ctx)
+  const st = (ctx.q.get('status') ?? 'UNPAID').toUpperCase()
+  const memberId = ctx.q.get('memberId')
+  const rows = db().fines
+    .filter((f) => st === 'ALL' || f.status === (['UNPAID', 'PAID', 'WAIVED'].includes(st) ? st : 'UNPAID'))
+    .filter((f) => !memberId || f.memberId === Number(memberId))
+    .sort((a, b) => b.createdAt - a.createdAt || b.id - a.id)
+  return paginate(rows, ctx.q.get('page'), ctx.q.get('size'), fineDto)
+})
+on('POST', '/fines', (ctx) => {
+  const v = requireStaff(ctx)
+  const amount = Number(ctx.body.amount)
+  const errors: Record<string, string> = {}
+  if (!(amount > 0)) errors.amount = 'Enter an amount above zero'
+  if (!ctx.body.reason) errors.reason = 'Choose a reason'
+  if (ctx.body.memberId == null) errors.memberId = 'Choose a member'
+  invalid(errors)
+  const m = requireUser(Number(ctx.body.memberId))
+  const f = newFine(m.id, null, amount, String(ctx.body.reason), blankToNull(ctx.body.note))
+  notify(m.id, 'FINE', 'A fine was added to your account', `${f.amount.toFixed(2)} ${db().settings.currency}${f.note ? ': ' + f.note : ''}`, '/account')
+  record(v, 'FINE_ADDED', `charged ${m.fullName} ${f.amount.toFixed(2)} ${db().settings.currency}`)
+  return created(fineDto(f))
+})
+const requireUnpaid = (id: number) => {
+  const f = db().fines.find((x) => x.id === id)
+  if (!f) throw notFound('Fine')
+  if (f.status !== 'UNPAID') throw conflict('This fine is already settled.')
+  return f
+}
+on('POST', '/fines/:id/pay', (ctx, id) => {
+  const v = requireStaff(ctx)
+  const f = requireUnpaid(id)
+  f.status = 'PAID'
+  f.resolvedAt = Date.now()
+  record(v, 'FINE_PAID', `took a payment of ${f.amount.toFixed(2)} ${db().settings.currency} from ${userById(f.memberId)!.fullName}`)
+  return fineDto(f)
+})
+on('POST', '/fines/:id/waive', (ctx, id) => {
+  const v = requireStaff(ctx)
+  const f = requireUnpaid(id)
+  f.status = 'WAIVED'
+  f.resolvedAt = Date.now()
+  const note = blankToNull(ctx.body.note)
+  if (note) f.note = note
+  record(v, 'FINE_WAIVED', `waived a fine of ${f.amount.toFixed(2)} ${db().settings.currency} for ${userById(f.memberId)!.fullName}`)
+  return fineDto(f)
+})
+
+// me
+on('GET', '/me/summary', (ctx) => {
+  const v = requireViewer(ctx)
+  const s = db()
+  const now = Date.now()
+  const active = s.loans.filter((l) => l.memberId === v.id && l.status === 'ACTIVE')
+  return {
+    activeLoans: active.length,
+    overdueLoans: active.filter((l) => l.dueAt < now).length,
+    holdsReady: s.holds.filter((h) => h.memberId === v.id && h.status === 'READY').length,
+    holdsWaiting: s.holds.filter((h) => h.memberId === v.id && h.status === 'WAITING').length,
+    outstandingFines: unpaidTotal(v.id),
+    dueSoon: active.filter((l) => l.dueAt >= now && l.dueAt < now + 3 * DAY).length,
+  }
+})
+on('GET', '/me/loans', (ctx) => {
+  const v = requireViewer(ctx)
+  const history = ctx.q.get('status')?.toUpperCase() === 'HISTORY'
+  return db().loans
+    .filter((l) => l.memberId === v.id && (history ? l.status !== 'ACTIVE' : l.status === 'ACTIVE'))
+    .sort(history ? (a, b) => b.checkedOutAt - a.checkedOutAt : (a, b) => a.dueAt - b.dueAt)
+    .map(loanDto)
+})
+on('GET', '/me/holds', (ctx) => {
+  const v = requireViewer(ctx)
+  return db().holds.filter((h) => h.memberId === v.id && ACTIVE_HOLD.includes(h.status)).sort((a, b) => a.placedAt - b.placedAt).map(holdDto)
+})
+on('GET', '/me/fines', (ctx) => {
+  const v = requireViewer(ctx)
+  return db().fines.filter((f) => f.memberId === v.id).sort((a, b) => b.createdAt - a.createdAt).map(fineDto)
+})
+
+// notifications
+const myNotes = (v: UserE) => db().notifications.filter((n) => n.userId === v.id)
+on('GET', '/notifications', (ctx) =>
+  myNotes(requireViewer(ctx)).sort((a, b) => b.createdAt - a.createdAt || b.id - a.id).slice(0, 50)
+    .map((n) => ({ id: n.id, type: n.type, title: n.title, message: n.message, link: n.link, read: n.isRead, createdAt: iso(n.createdAt) })))
+on('GET', '/notifications/unread-count', (ctx) => ({ count: myNotes(requireViewer(ctx)).filter((n) => !n.isRead).length }))
+on('POST', '/notifications/read-all', (ctx) => {
+  for (const n of myNotes(requireViewer(ctx))) n.isRead = true
+  return NO_CONTENT
+})
+on('POST', '/notifications/:id/read', (ctx, id) => {
+  const n = myNotes(requireViewer(ctx)).find((x) => x.id === id)
+  if (!n) throw notFound('Notification')
+  n.isRead = true
+  return NO_CONTENT
+})
+
+// dashboard and settings
+on('GET', '/dashboard', (ctx) => {
+  requireStaff(ctx)
+  return dashboard()
+})
+on('GET', '/settings', () => db().settings)
+on('PUT', '/settings', (ctx) => {
+  const v = requireAdmin(ctx)
+  const b = ctx.body
+  const errors: Record<string, string> = {}
+  if (!blankToNull(b.libraryName)) errors.libraryName = "Enter the library's name"
+  if (!/^[A-Z]{3}$/.test(String(b.currency ?? ''))) errors.currency = 'Use a 3-letter currency code, like INR or USD'
+  const ints: [keyof Settings, number, number][] = [['loanDays', 1, 365], ['renewalDays', 1, 365], ['maxRenewals', 0, 20], ['maxActiveLoans', 1, 100], ['holdPickupDays', 1, 60]]
+  for (const [k, lo, hi] of ints) {
+    const n = Number(b[k])
+    if (!Number.isInteger(n) || n < lo || n > hi) errors[k] = `Enter a whole number from ${lo} to ${hi}`
+  }
+  for (const k of ['finePerDay', 'maxFinePerLoan', 'lostItemFee', 'fineBlockThreshold'] as const) {
+    const n = Number(b[k])
+    if (b[k] === null || b[k] === '' || !Number.isFinite(n) || n < 0) errors[k] = 'Enter zero or more'
+  }
+  invalid(errors)
+  const s = db()
+  s.settings = {
+    libraryName: String(b.libraryName).trim(), currency: String(b.currency),
+    loanDays: Number(b.loanDays), renewalDays: Number(b.renewalDays), maxRenewals: Number(b.maxRenewals),
+    maxActiveLoans: Number(b.maxActiveLoans), finePerDay: Number(b.finePerDay), maxFinePerLoan: Number(b.maxFinePerLoan),
+    lostItemFee: Number(b.lostItemFee), holdPickupDays: Number(b.holdPickupDays), fineBlockThreshold: Number(b.fineBlockThreshold),
+  }
+  record(v, 'SETTINGS', 'updated the lending settings')
+  return s.settings
+})
+
+// ---------------------------------------------------------------- entry point
+
+function json(status: number, body: unknown) {
+  return new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+}
+
+const REASONS: Record<number, string> = { 400: 'Bad Request', 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found', 409: 'Conflict', 500: 'Internal Server Error' }
+
+/** Drop-in for fetch() on /api URLs. */
+export async function demoFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  const s = db()
+  const parsed = new URL(url, 'http://demo.local')
+  const path = parsed.pathname.replace(/^\/api/, '')
+  const method = (init.method ?? 'GET').toUpperCase()
+  const headers = new Headers(init.headers)
+  const auth = headers.get('Authorization')?.replace(/^Bearer\s+/, '') ?? ''
+  const viewerId = /^demo\.(\d+)\./.exec(auth)?.[1]
+  const viewer = viewerId ? (s.users.find((u) => u.id === Number(viewerId)) ?? null) : null
+
+  // A short pause so loading states look natural.
+  await new Promise((r) => setTimeout(r, 120))
+
+  if (auth && (!viewer || viewer.status !== 'ACTIVE')) {
+    return json(401, { status: 401, error: 'Unauthorized', message: 'Please sign in again.' })
+  }
+
+  let body: Body = {}
+  let form: FormData | null = null
+  if (init.body instanceof FormData) form = init.body
+  else if (typeof init.body === 'string' && init.body) {
+    try {
+      body = JSON.parse(init.body) as Body
+    } catch {
+      return json(400, { status: 400, error: 'Bad Request', message: "The request couldn't be read." })
+    }
+  }
+
+  runJobs()
+  for (const [m, re, handler] of routes) {
+    if (m !== method) continue
+    const match = re.exec(path)
+    if (!match) continue
+    try {
+      const raw = match[1] ?? ''
+      const result = await handler({ method, path, q: parsed.searchParams, body, form, viewer }, Number(raw), raw)
+      if (method !== 'GET') save()
+      if (result instanceof Response) return result
+      if (result === NO_CONTENT) return new Response(null, { status: 204 })
+      if (result && typeof result === 'object' && CREATED in result) return json(201, (result as unknown as { body: unknown }).body)
+      return json(200, result)
+    } catch (e) {
+      if (e instanceof HttpError) {
+        return json(e.status, { status: e.status, error: REASONS[e.status] ?? 'Error', message: e.message, fieldErrors: e.fieldErrors })
+      }
+      console.error(e)
+      return json(500, { status: 500, error: 'Internal Server Error', message: 'Something went wrong in the demo. Try resetting the demo data.' })
+    }
+  }
+  const known = routes.some(([, re]) => re.test(path))
+  return known
+    ? json(405, { status: 405, error: 'Method Not Allowed', message: 'This action isn’t supported here.' })
+    : json(404, { status: 404, error: 'Not Found', message: 'Not found.' })
+}

@@ -2,6 +2,9 @@ import type { ApiErrorBody } from './types'
 
 const TOKEN_KEY = 'shelfwise.token'
 
+/** True in the static demo build, where an in-browser stand-in replaces the server. */
+export const DEMO = import.meta.env.VITE_DEMO === 'true'
+
 export const tokenStore = {
   get: (): string | null => {
     try {
@@ -70,7 +73,9 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 
   let res: Response
   try {
-    res = await fetch(`/api${path}${buildQuery(query)}`, { method, headers, body: payload })
+    const url = `/api${path}${buildQuery(query)}`
+    const init = { method, headers, body: payload }
+    res = DEMO ? await (await import('../demo/server')).demoFetch(url, init) : await fetch(url, init)
   } catch {
     throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
   }
