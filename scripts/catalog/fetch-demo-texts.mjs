@@ -1,19 +1,21 @@
-// Downloads the texts of the demo site's most popular Project Gutenberg books, so visitors can read them
-// in the browser-only demo (which has no server to fetch them).
+// Downloads the texts of the demo site's Project Gutenberg books, so visitors can read them in the
+// browser-only demo (which has no server to fetch them).
 //
-//   node scripts/catalog/fetch-demo-texts.mjs <seed.json> <out dir> [count=80]
+//   node scripts/catalog/fetch-demo-texts.mjs <seed.json> <out dir> [count=all]
 //
-// Writes <out>/<ebook number>.txt (the book's own text, without Project Gutenberg's licence) and
-// <out>/index.json, the list of ebook numbers it saved. Files already in <out> are kept, so a cache works.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+// Writes <out>/<ebook number>.txt.gz (the book's own text, without Project Gutenberg's licence, gzipped) and
+// <out>/index.json, the list of ebook numbers it saved. Files already in <out> are kept, so a cache works;
+// plain .txt files from older runs are compressed instead of downloaded again.
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { gzipSync } from 'node:zlib'
 
-const [seedPath, outDir, countArg = '80'] = process.argv.slice(2)
+const [seedPath, outDir, countArg = 'all'] = process.argv.slice(2)
 if (!seedPath || !outDir) {
-  console.error('Usage: node fetch-demo-texts.mjs <seed.json> <out dir> [count]')
+  console.error('Usage: node fetch-demo-texts.mjs <seed.json> <out dir> [count|all]')
   process.exit(2)
 }
-const count = Number(countArg)
+const count = countArg === 'all' ? Infinity : Number(countArg)
 const seed = JSON.parse(readFileSync(seedPath, 'utf8'))
 const URL_RE = /^https:\/\/www\.gutenberg\.org\/ebooks\/(\d{1,8})\/?$/
 
@@ -21,6 +23,7 @@ const picks = seed.books
   .map((b) => ({ b, id: Number(URL_RE.exec(b.readUrl ?? '')?.[1] ?? 0) }))
   .filter((x) => x.id > 0)
   .sort((x, y) => (y.b.loanCount ?? 0) - (x.b.loanCount ?? 0) || x.b.title.localeCompare(y.b.title))
+  .filter((x, i, all) => all.findIndex((y) => y.id === x.id) === i)
   .slice(0, count)
 
 const START = /^\*\*\*\s*START OF (THE|THIS) PROJECT GUTENBERG.*$/im
@@ -56,15 +59,35 @@ async function download(id) {
 
 mkdirSync(outDir, { recursive: true })
 const saved = []
+const gz = (text) => gzipSync(Buffer.from(text, 'utf8'), { level: 9 })
+let fetched = 0
+// Tells a GitHub Actions workflow, as soon as anything new is written, that the cache is worth saving,
+// even if the run is cancelled before it finishes.
+let flagged = false
+function changed() {
+  if (flagged || !process.env.GITHUB_OUTPUT) return
+  appendFileSync(process.env.GITHUB_OUTPUT, 'changed=true\n')
+  flagged = true
+}
 for (const { b, id } of picks) {
-  const file = join(outDir, `${id}.txt`)
+  const file = join(outDir, `${id}.txt.gz`)
+  const plain = join(outDir, `${id}.txt`)
   if (existsSync(file)) {
     saved.push(id)
     continue
   }
+  if (existsSync(plain)) {
+    writeFileSync(file, gz(readFileSync(plain, 'utf8')))
+    rmSync(plain)
+    changed()
+    saved.push(id)
+    continue
+  }
   const raw = await download(id)
+  fetched++
   if (raw) {
-    writeFileSync(file, body(raw))
+    writeFileSync(file, gz(body(raw)))
+    changed()
     saved.push(id)
     console.log(`saved ${id} ${b.title}`)
   } else {
@@ -73,4 +96,4 @@ for (const { b, id } of picks) {
   await sleep(1000)
 }
 writeFileSync(join(outDir, 'index.json'), JSON.stringify(saved.sort((a, b) => a - b)))
-console.log(`${saved.length} of ${picks.length} texts ready in ${outDir}`)
+console.log(`${saved.length} of ${picks.length} texts ready in ${outDir} (${fetched} downloaded this run)`)

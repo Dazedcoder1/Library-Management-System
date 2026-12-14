@@ -48,7 +48,7 @@ It replaces the original console app, which kept data in plain text files and ra
 - Uploaded covers and book files go to an S3 bucket when one is set (AWS S3, Cloudflare R2, MinIO, Supabase Storage or any S3-compatible store), or to a folder on the server otherwise. Downloads use links that stop working after 15 minutes.
 - Book texts are fetched from Project Gutenberg the first time someone opens a book, then stored compressed in the library's own database, so later reads don't depend on Project Gutenberg.
 - Gentle animations throughout (page transitions, sections that fade in as you scroll, page turns in the reader), switched off for people who ask their device for reduced motion.
-- 45 backend tests and 39 frontend tests, run on every push by GitHub Actions.
+- 45 backend tests and 41 frontend tests, run on every push by GitHub Actions.
 
 ## Tech stack
 
@@ -119,7 +119,7 @@ The sign-in page has buttons that fill these in. For a real library, set `APP_SE
 
 The `Demo site` workflow builds the web app in demo mode and publishes it to the `gh-pages` branch on every push to `main`. In demo mode a stand-in for the API runs in the browser (`frontend/src/demo/`) over sample data kept in localStorage, so no server is needed. Build it yourself with `npm run build:demo`.
 
-The demo has no server to fetch book texts, so the workflow downloads the texts of the 80 most popular free books with `scripts/catalog/fetch-demo-texts.mjs` and ships them with the site. Other free books link to Project Gutenberg in the demo; in the full app every free book can be read.
+The demo has no server to fetch book texts, so the workflow downloads the texts of all the free books with `scripts/catalog/fetch-demo-texts.mjs` and ships them with the site as gzipped files, which the browser unzips when a book is opened. Downloads are cached between runs, so only new books are fetched. In both the demo and the full app, every free book can be read.
 
 ### Full app (Render and Neon)
 
