@@ -24,6 +24,7 @@ It replaces the original console app, which kept data in plain text files and ra
 **For librarians**
 - Circulation desk: check out by card number and barcode, and return by barcode alone. Late fines are worked out on return, and the copy goes straight to the next person in the hold queue.
 - Catalogue editor with an ISBN lookup that fills in the title, authors, cover and description from Open Library.
+- Upload a book's cover picture, and attach the book itself as a PDF, EPUB or text file (up to 50 MB) that signed-in members can download.
 - Copy management with barcodes, shelf locations and statuses (available, damaged, lost, withdrawn).
 - Member directory with search, borrowing history, fines, and suspend or reactivate.
 - Fines: overdue fines per day with a per-loan cap, lost-item fees, manual charges, and payments or waivers with a note.
@@ -32,7 +33,7 @@ It replaces the original console app, which kept data in plain text files and ra
 - Keyboard command palette (Ctrl+K or ⌘K), dark mode, and a layout that works on phones.
 
 **For admins: the Admin portal**
-- Overview: people, titles, free books, stored texts, readers, a 30-day chart of new accounts and the most-read books.
+- Overview: people, titles, free books, stored texts, readers, a 30-day chart of new accounts, the most-read books, and where uploaded files are kept.
 - Users: search by role and status, change roles, suspend or reactivate, set a new password, delete.
 - Books: select many books at once to move them to a genre, add a copy to each, or delete them; export the catalogue as CSV.
 - Reviews: search and filter by rating, and remove reviews.
@@ -44,9 +45,10 @@ It replaces the original console app, which kept data in plain text files and ra
 - Background jobs send due-soon and overdue reminders and expire holds that weren't collected in time.
 - Token-based sign-in, hashed passwords, and role checks on every endpoint. CSV exports are guarded against spreadsheet formula injection.
 - Interactive API docs at `/swagger-ui.html`.
+- Uploaded covers and book files go to an S3 bucket when one is set (AWS S3, Cloudflare R2, MinIO, Supabase Storage or any S3-compatible store), or to a folder on the server otherwise. Downloads use links that stop working after 15 minutes.
 - Book texts are fetched from Project Gutenberg the first time someone opens a book, then stored compressed in the library's own database, so later reads don't depend on Project Gutenberg.
 - Gentle animations throughout (page transitions, sections that fade in as you scroll, page turns in the reader), switched off for people who ask their device for reduced motion.
-- 42 backend tests and 35 frontend tests, run on every push by GitHub Actions.
+- 45 backend tests and 39 frontend tests, run on every push by GitHub Actions.
 
 ## Tech stack
 
@@ -127,7 +129,7 @@ The server runs on [Render](https://render.com)'s free plan and keeps its data i
 2. In Render, choose **New > Blueprint** and pick this repository. Render reads `render.yaml`.
 3. Paste the Neon connection string into `DATABASE_URL`, choose an admin password for `APP_ADMIN_PASSWORD`, then apply.
 
-Render builds the Docker image and gives the app its own address. The app creates its tables in Neon on the first start. A free Render web service sleeps when nobody uses it, so the first visit after a break takes about a minute, and a free Neon database also pauses when idle and wakes on the next visit.
+Render builds the Docker image and gives the app its own address. Render's free disk is wiped whenever the app restarts, so to keep uploaded covers and book files, also fill in the `S3_` settings below with a bucket of your own (for example on AWS, or Cloudflare R2, which has a free tier). The app creates its tables in Neon on the first start. A free Render web service sleeps when nobody uses it, so the first visit after a break takes about a minute, and a free Neon database also pauses when idle and wakes on the next visit.
 
 ## Configuration
 
@@ -144,6 +146,12 @@ Set these as environment variables.
 | `APP_TIME_ZONE` | `Asia/Kolkata` | Time zone for "due today" and the daily charts |
 | `APP_CORS_ORIGINS` | `http://localhost:5173` | Browser origins allowed to call the API when the web app is hosted elsewhere |
 | `PORT` | `8080` | HTTP port |
+| `S3_BUCKET` | empty | Bucket for uploaded covers and book files. When empty, files go to `APP_FILES_DIR` |
+| `S3_REGION` | `us-east-1` | The bucket's region (`auto` for Cloudflare R2) |
+| `S3_ENDPOINT` | empty | Address of an S3-compatible store, such as `https://<account>.r2.cloudflarestorage.com`. Leave empty for AWS |
+| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | empty | Keys that can read, write and delete in the bucket. When empty on AWS, the usual AWS credentials (environment or instance role) are used |
+| `S3_PATH_STYLE` | `false` | Set to `true` for MinIO and other stores that need `host/bucket` addresses |
+| `APP_FILES_DIR` | `./data/files` | Folder for uploaded files when no bucket is set |
 
 To use PostgreSQL without Docker, create a `shelfwise` database and user, then run with `SPRING_PROFILES_ACTIVE=postgres` (or set `DATABASE_URL`). Flyway creates the tables on the first start.
 

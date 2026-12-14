@@ -26,4 +26,8 @@ public interface BookRepository extends JpaRepository<Book, Long>, JpaSpecificat
             select b from Book b where b.id <> :id and (b.genre = :genre or lower(b.authors) like lower(concat('%', :author, '%')))
             order by b.loanCount desc, b.ratingAvg desc""")
     List<Book> findSimilar(@Param("id") Long id, @Param("genre") String genre, @Param("author") String author, Pageable pageable);
+
+    long countByFileKeyIsNotNull();
+
+    long countByCoverKeyIsNotNull();
 }

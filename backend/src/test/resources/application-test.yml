@@ -7,3 +7,5 @@ app:
   seed-demo: false
   jobs-enabled: false
   jwt-secret: test-secret-that-is-long-enough-for-hs256-0123456789
+  storage:
+    local-dir: target/test-files

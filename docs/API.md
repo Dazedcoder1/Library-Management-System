@@ -50,6 +50,12 @@ Every error returns `{ status, error, message, fieldErrors?: { [field]: message 
 | DELETE | `/copies/{id}` | staff | 409 if on loan |
 | GET | `/books/export` | staff | CSV download (`text/csv`) |
 | POST | `/books/import` | staff | multipart `file` (CSV with header `isbn,title,subtitle,authors,publisher,publishedYear,genre,language,pages,description,coverUrl,tags,copies,readUrl`) → `{ imported, skipped, errors: string[] }` |
+| POST | `/books/{id}/cover` | staff | multipart `file` (JPG, PNG, WebP or GIF, up to 5 MB) stores the picture and points `coverUrl` at it → `BookDetail` |
+| POST | `/books/{id}/file` | staff | multipart `file` (PDF, EPUB or plain text, up to 50 MB) replaces the book's file → `BookDetail` |
+| DELETE | `/books/{id}/file` | staff | removes the book's file → `BookDetail` |
+| GET | `/books/{id}/file` | signed in | → `{ url, name, type, size, expiresAt }`, a download link that works for 15 minutes; 404 when the book has no file |
+| GET | `/files/covers/{name}` | public | an uploaded cover (redirects to the bucket when S3 is used) |
+| GET | `/files/download` | link holders | the signed link that `/books/{id}/file` gives when files are kept on the server; 403 once it has expired |
 | GET | `/books/{id}/reviews` | public | → `Review[]` newest first |
 | POST | `/books/{id}/reviews` | member | `{ rating: 1..5, comment? }` creates or updates own review → `Review` |
 | DELETE | `/reviews/{id}` | owner or staff | 204 |
@@ -64,7 +70,8 @@ Every error returns `{ status, error, message, fieldErrors?: { [field]: message 
 ```
 { publisher, pages, description, tags: string[], readUrl (free online edition, or null), createdAt,
   copies: Copy[], holdQueueLength,
-  myHold: Hold | null, myLoan: Loan | null, myReview: Review | null }
+  myHold: Hold | null, myLoan: Loan | null, myReview: Review | null,
+  file: { name, type, size } | null }
 ```
 
 `BookRequest`:
@@ -168,6 +175,7 @@ Every error returns `{ status, error, message, fieldErrors?: { [field]: message 
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/admin/overview` | `{ users, books, reading, reviews, signupsByDay[30], mostRead[] }` |
+| GET | `/admin/storage` | `{ kind: "s3"\|"local", location, bookFiles, uploadedCovers }` |
 | GET | `/admin/activity` | `q`, `action`, `page`, `size` → `Page<Activity>` |
 | GET | `/admin/activity/actions` | the kinds of activity in the log |
 | GET | `/admin/reviews` | `q`, `rating`, `page`, `size` → `Page<{ id, bookId, bookTitle, memberId, memberName, rating, comment, createdAt }>` |

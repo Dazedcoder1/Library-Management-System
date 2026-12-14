@@ -801,6 +801,39 @@ on('PUT', '/books/:id', (ctx, id) => {
   record(v, 'BOOK_UPDATED', `updated ${b.title}`)
   return bookDetail(b, v)
 })
+const COVER_KINDS = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
+on('POST', '/books/:id/cover', async (ctx, id) => {
+  const v = requireStaff(ctx)
+  const b = requireBook(id)
+  const file = ctx.form?.get('file')
+  if (!(file instanceof Blob)) throw badRequest('Choose a picture to upload.')
+  if (!COVER_KINDS.includes(file.type)) throw badRequest('Covers must be JPG, PNG, WebP or GIF pictures.')
+  if (file.size > 300 * 1024) throw badRequest('In the demo, covers can be up to 300 KB. The full app takes up to 5 MB.')
+  b.coverUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = () => reject(badRequest("Couldn't read that picture."))
+    reader.readAsDataURL(file)
+  })
+  b.updatedAt = Date.now()
+  record(v, 'COVER_UPLOADED', `uploaded a new cover for ${b.title}`)
+  return bookDetail(b, v)
+})
+const FULL_APP_ONLY = 'Book files are stored by the full app, so uploads and downloads work there, not in this demo.'
+on('POST', '/books/:id/file', (ctx, id) => {
+  requireStaff(ctx)
+  requireBook(id)
+  throw badRequest(FULL_APP_ONLY)
+})
+on('GET', '/books/:id/file', (ctx, id) => {
+  requireViewer(ctx)
+  requireBook(id)
+  throw new HttpError(404, 'This book has no file to download.')
+})
+on('DELETE', '/books/:id/file', (ctx, id) => {
+  requireStaff(ctx)
+  return bookDetail(requireBook(id), ctx.viewer)
+})
 on('DELETE', '/books/:id', (ctx, id) => {
   deleteBook(requireBook(id), requireStaff(ctx))
   return NO_CONTENT
@@ -1394,6 +1427,10 @@ on('DELETE', '/books/:id/favorite', (ctx, id) => {
 
 // ---------------------------------------------------------------- admin portal
 
+on('GET', '/admin/storage', (ctx) => {
+  requireAdmin(ctx)
+  return { kind: 'local', location: 'this browser (demo)', bookFiles: 0, uploadedCovers: db().books.filter((b) => b.coverUrl?.startsWith('data:')).length }
+})
 on('GET', '/admin/overview', (ctx) => {
   requireAdmin(ctx)
   const s = db()

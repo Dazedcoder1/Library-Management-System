@@ -9,6 +9,9 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
+import com.shelfwise.storage.FileStorage;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -34,11 +37,13 @@ public class BookService {
     private final HoldService holdService;
     private final Clock clock;
     private final ReadingService reading;
+    private final FileStorage storage;
 
     public BookService(BookRepository books, CopyRepository copies, LoanRepository loans, HoldRepository holds,
                        ReviewRepository reviews, DtoMapper mapper, ActivityService activity, HoldService holdService,
-                       Clock clock, ReadingService reading) {
+                       Clock clock, ReadingService reading, FileStorage storage) {
         this.reading = reading;
+        this.storage = storage;
         this.books = books;
         this.copies = copies;
         this.loans = loans;
@@ -124,7 +129,8 @@ public class BookService {
                 s.publishedYear(), s.coverUrl(), s.totalCopies(), s.availableCopies(), s.averageRating(),
                 s.ratingCount(), b.getPublisher(), b.getPages(), b.getDescription(), b.tagList(), b.getCreatedAt(),
                 copyDtos, holds.countByBookIdAndStatus(id, HoldStatus.WAITING), myHold, myLoan, myReview, b.getReadUrl(),
-                reading.readable(b), reading.isFavorite(id, viewer), reading.percentFor(id, viewer));
+                reading.readable(b), reading.isFavorite(id, viewer), reading.percentFor(id, viewer),
+                b.getFileKey() == null ? null : new BookFileDto(b.getFileName(), b.getFileType(), b.getFileSize()));
     }
 
     @Transactional(readOnly = true)
@@ -189,6 +195,10 @@ public class BookService {
         b.setPages(req.pages());
         b.setDescription(UserService.blankToNull(req.description()));
         b.setCoverUrl(UserService.blankToNull(req.coverUrl()));
+        if (b.getCoverKey() != null && !Objects.equals(b.getCoverUrl(), FileService.COVER_PREFIX + b.getCoverKey())) {
+            dropStored(b.getCoverKey());
+            b.setCoverKey(null);
+        }
         b.setReadUrl(UserService.blankToNull(req.readUrl()));
         b.setTagList(req.tags());
     }
@@ -209,19 +219,33 @@ public class BookService {
         if (loans.existsByCopyBookIdAndStatus(id, LoanStatus.ACTIVE)) {
             throw ApiException.conflict("Some copies of this book are on loan. Wait until they are returned.");
         }
-        for (Hold h : holds.findByBookIdAndStatusIn(id, HoldService.ACTIVE)) {
-            h.setStatus(HoldStatus.CANCELLED);
-            h.setCopy(null);
-        }
-        boolean hasHistory = copies.findByBookIdOrderByIdAsc(id).stream()
+        List<Copy> bookCopies = copies.findByBookIdOrderByIdAsc(id);
+        boolean hasHistory = bookCopies.stream()
                 .anyMatch(c -> loans.findFirstByCopyIdAndStatus(c.getId(), LoanStatus.RETURNED).isPresent()
                         || loans.findFirstByCopyIdAndStatus(c.getId(), LoanStatus.LOST).isPresent());
         if (hasHistory) {
             throw ApiException.conflict("This book has lending history. Withdraw its copies instead of deleting it.");
         }
         reviews.findByBookIdOrderByCreatedAtDesc(id).forEach(reviews::delete);
+        // Remove what points at the book first, so nothing loaded in this session still refers to it.
+        holds.deleteAll(holds.findByBookIdAndStatusIn(id, EnumSet.allOf(HoldStatus.class)));
+        copies.deleteAll(bookCopies);
         books.delete(b);
+        dropStored(b.getCoverKey());
+        dropStored(b.getFileKey());
         activity.record(actor, "BOOK_DELETED", "removed " + b.getTitle() + " from the catalogue");
+    }
+
+    private static final Logger log = LoggerFactory.getLogger(BookService.class);
+
+    /** Removes an uploaded cover or book file; a failure is logged, not shown. */
+    private void dropStored(String key) {
+        if (key == null) return;
+        try {
+            storage.delete(key);
+        } catch (RuntimeException e) {
+            log.warn("Could not delete stored file {}: {}", key, e.getMessage());
+        }
     }
 
     // ---- copies ----

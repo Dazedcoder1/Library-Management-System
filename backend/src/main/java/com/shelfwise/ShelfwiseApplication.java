@@ -8,7 +8,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 
 @SpringBootApplication
 @EnableScheduling
-@EnableConfigurationProperties(AppProperties.class)
+@EnableConfigurationProperties({AppProperties.class, com.shelfwise.storage.StorageProperties.class})
 public class ShelfwiseApplication {
     public static void main(String[] args) {
         SpringApplication.run(ShelfwiseApplication.class, args);

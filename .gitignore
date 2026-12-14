@@ -14,3 +14,6 @@ frontend/coverage/
 .DS_Store
 .env
 frontend/demo-texts/
+
+# Local file uploads
+data/
