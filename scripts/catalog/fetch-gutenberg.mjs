@@ -134,8 +134,8 @@ function toBook(r, genre) {
   }
 }
 
-// Leaves out index volumes, duplicate editions and books almost nobody reads.
-const SKIP_TITLE = /\b(index of|complete works|the works of|project gutenberg|widger|bibliography|catalog(ue)? of)\b/i
+// Leaves out index volumes, magazines, single volumes of longer works, duplicate editions and books almost nobody reads.
+const SKIP_TITLE = /\b(index of|complete works|the works of|project gutenberg|widger|bibliography|catalog(ue)? of|magazine|journal|household words|punch,? or)\b|\b(vol\.?|volume|no\.|number|part|issue)\s*([0-9]+|[ivxlc]+)\b/i
 const key = (r) => `${r.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').slice(0, 6).join(' ')}|${r.creators[0] ?? ''}`
 
 const NONFICTION = new Set(['Biography', 'Philosophy', 'Self-Help', 'Business', 'Programming', 'Technology', 'Science', 'History'])
