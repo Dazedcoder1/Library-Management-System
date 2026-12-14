@@ -19,9 +19,9 @@ const OUT = resolve(dirname(fileURLToPath(import.meta.url)), '../../backend/src/
 // Genre, its share of the catalogue, and Gutendex topic searches (they match subjects and bookshelves).
 // Specific genres come first, so a book lands in the most specific genre that claims it.
 const GENRES = [
+  ['Horror', 35, ['horror', 'ghost stories', 'gothic fiction']],
   ['Science Fiction', 60, ['science fiction']],
   ['Fantasy', 45, ['fantasy', 'fairy tales']],
-  ['Horror', 35, ['horror', 'ghost stories', 'gothic fiction']],
   ['Mystery', 60, ['detective and mystery', 'mystery fiction']],
   ['Thriller', 30, ['spy stories', 'suspense', 'thrillers']],
   ['Romance', 50, ['love stories', 'romance']],
@@ -41,7 +41,7 @@ const GENRES = [
   ['Technology', 25, ['technology', 'engineering', 'inventions']],
   ['Science', 50, ['science', 'astronomy', 'natural history', 'mathematics', 'physics', 'biology']],
   ['History', 60, ['history']],
-  ['Classics', 60, ['classics of literature', 'best books ever listings']],
+  ['Classics', 60, ['classics of literature', 'best books ever listings', 'literature', 'english fiction']],
   ['Fiction', 60, ['fiction', 'novels', 'short stories']],
 ]
 
@@ -154,16 +154,28 @@ records.push(...seen.values())
 records.sort((a, b) => b.downloads - a.downloads)
 console.log(`Read ${records.length} usable English books from ${RDF_DIR}`)
 
-function collect(genre, topics, want) {
-  const list = []
-  for (const r of records) {
-    const text = [...r.subjects, ...r.bookshelves].join(' | ').toLowerCase().replace(/[-_]+/g, ' ')
-    if (!topics.some((t) => text.includes(t))) continue
-    if (NONFICTION.has(genre) && /\bfiction\b|\bnovels?\b|stories/.test(text)) continue
-    list.push(toBook(r, genre))
-    if (list.length >= want) break
+const norm = (list) => list.join(' | ').toLowerCase().replace(/[-_]+/g, ' ')
+const fits = (genre, topics, text) =>
+  topics.some((t) => text.includes(t)) && !(NONFICTION.has(genre) && /\bfiction\b|\bnovels?\b|stories/.test(text))
+
+/** A book's genre comes from its library subject headings first, and from Gutenberg's bookshelves only when those say nothing. */
+function genreOf(r) {
+  for (const list of [r.subjects, r.bookshelves]) {
+    const text = norm(list)
+    const hit = GENRES.find(([genre, , topics]) => fits(genre, topics, text))
+    if (hit) return hit[0]
   }
-  return list
+  return null
+}
+
+const byGenre = new Map(GENRES.map(([g]) => [g, []]))
+for (const r of records) {
+  const genre = genreOf(r)
+  if (genre) byGenre.get(genre).push(r)
+}
+
+function collect(genre, topics, want) {
+  return byGenre.get(genre).slice(0, want).map((r) => toBook(r, genre))
 }
 
 const chosen = new Map() // gutenberg id -> book
