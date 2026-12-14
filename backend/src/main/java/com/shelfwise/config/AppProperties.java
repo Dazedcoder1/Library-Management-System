@@ -11,6 +11,7 @@ public record AppProperties(
         int jwtTtlHours,
         String timeZone,
         boolean seedDemo,
+        boolean seedFreeBooks,
         String adminEmail,
         String adminPassword,
         List<String> corsOrigins) {

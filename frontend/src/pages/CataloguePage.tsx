@@ -19,6 +19,7 @@ import { Badge, Button, Card, EmptyState, Input, PageHeader, Select, Skeleton } 
 const VIEW_KEY = 'shelfwise.catalogueView'
 
 function Availability({ book }: { book: BookSummary }) {
+  if (book.totalCopies === 0 && book.freeOnline) return <Badge tone="green">Read online</Badge>
   if (book.totalCopies === 0) return <Badge tone="gray">No copies</Badge>
   return book.availableCopies > 0 ? (
     <Badge tone="green">
@@ -31,7 +32,9 @@ function Availability({ book }: { book: BookSummary }) {
 
 function AvailabilityDot({ book }: { book: BookSummary }) {
   const [label, dot] =
-    book.totalCopies === 0
+    book.totalCopies === 0 && book.freeOnline
+      ? ['Read online', 'bg-emerald-500']
+      : book.totalCopies === 0
       ? ['No copies', 'bg-slate-300 dark:bg-slate-600']
       : book.availableCopies > 0
         ? [`${book.availableCopies} of ${book.totalCopies} available`, 'bg-emerald-500']

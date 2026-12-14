@@ -136,6 +136,8 @@ function toBook(r, genre) {
 
 // Leaves out index volumes, magazines, single volumes of longer works, duplicate editions and books almost nobody reads.
 const SKIP_TITLE = /\b(index of|complete works|the works of|project gutenberg|widger|bibliography|catalog(ue)? of|magazine|journal|household words|punch,? or)\b|\b(vol\.?|volume|no\.|number|part|issue)\s*([0-9]+|[ivxlc]+)\b/i
+// Books Project Gutenberg has no plain-text edition of (mostly maths with equations), so they can't open in the reader.
+const NO_PLAIN_TEXT = new Set([38769, 33283, 21076, 5740, 14550])
 const key = (r) => `${r.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').slice(0, 6).join(' ')}|${r.creators[0] ?? ''}`
 
 const NONFICTION = new Set(['Biography', 'Philosophy', 'Self-Help', 'Business', 'Programming', 'Technology', 'Science', 'History'])
@@ -144,7 +146,7 @@ const records = []
 const seen = new Map()
 for await (const file of rdfFiles(RDF_DIR)) {
   const r = parseRdf(await readFile(file, 'utf8'))
-  if (!r || r.downloads < 50 || SKIP_TITLE.test(r.title)) continue
+  if (!r || r.downloads < 50 || SKIP_TITLE.test(r.title) || NO_PLAIN_TEXT.has(r.id)) continue
   const k = key(r)
   const other = seen.get(k)
   if (other && other.downloads >= r.downloads) continue

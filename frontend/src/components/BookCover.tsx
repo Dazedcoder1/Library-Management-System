@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { gradientFor } from '../lib/hash'
 import { cn } from '../lib/cn'
+import { apiUrl } from '../api/client'
 
 interface BookCoverProps {
   title: string
@@ -18,7 +19,7 @@ export function BookCover({ title, authors, coverUrl, className, size = 'md' }: 
   if (showImage) {
     return (
       <img
-        src={coverUrl}
+        src={apiUrl(coverUrl)}
         alt={`Cover of ${title}`}
         loading="lazy"
         onError={() => setFailed(true)}

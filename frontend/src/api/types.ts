@@ -17,6 +17,13 @@ export interface User {
   outstandingFines: number
 }
 
+export interface SetupStatus {
+  /** No accounts yet: the setup page creates the first admin. */
+  needsSetup: boolean
+  /** The sample sign-ins (admin@library.local and friends) exist. */
+  demoAccounts: boolean
+}
+
 export interface AuthResponse {
   token: string
   expiresAt: string
@@ -63,6 +70,8 @@ export interface BookSummary {
   availableCopies: number
   averageRating: number
   ratingCount: number
+  /** A free edition that opens in the reader. */
+  freeOnline?: boolean
 }
 
 export interface Review {

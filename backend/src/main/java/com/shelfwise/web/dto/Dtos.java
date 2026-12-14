@@ -42,6 +42,15 @@ public final class Dtos {
             @NotBlank(message = "Choose a password") @Size(min = 8, max = 100, message = "Use at least 8 characters") String password,
             @Size(max = 30) String phone) {}
 
+    public record SetupRequest(
+            @NotBlank(message = "Enter your name") @Size(max = 120) String fullName,
+            @NotBlank(message = "Enter your email") @Email(message = "Enter a valid email") @Size(max = 255) String email,
+            @NotBlank(message = "Choose a password") @Size(min = 8, max = 100, message = "Use at least 8 characters") String password,
+            @Size(max = 120) String libraryName) {}
+
+    /** needsSetup: no accounts yet, so the setup page creates the first admin. demoAccounts: the sample sign-ins exist. */
+    public record SetupStatus(boolean needsSetup, boolean demoAccounts) {}
+
     public record ProfileRequest(@NotBlank(message = "Enter your name") @Size(max = 120) String fullName,
                                  @Size(max = 30) String phone) {}
 
@@ -64,7 +73,8 @@ public final class Dtos {
 
     public record BookSummary(Long id, String isbn, String title, String subtitle, String authors, String genre,
                               String language, Integer publishedYear, String coverUrl, long totalCopies,
-                              long availableCopies, double averageRating, int ratingCount) {}
+                              long availableCopies, double averageRating, int ratingCount,
+                              /* A free edition the reader can open (a Project Gutenberg book). */ boolean freeOnline) {}
 
     public record BookDetail(Long id, String isbn, String title, String subtitle, String authors, String genre,
                              String language, Integer publishedYear, String coverUrl, long totalCopies,

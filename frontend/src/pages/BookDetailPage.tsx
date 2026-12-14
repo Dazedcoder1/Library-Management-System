@@ -101,6 +101,26 @@ function BorrowPanel({ book }: { book: BookDetail }) {
 
   const available = book.availableCopies > 0
 
+  // A book with no paper copies that opens in the reader is an online edition: nothing to borrow or reserve.
+  if (book.totalCopies === 0 && book.readable && !book.myLoan && !book.myHold) {
+    return (
+      <Card className="p-5">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <p className="text-sm font-semibold text-slate-900 dark:text-white">Free to read online</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">The whole book opens right here, no borrowing needed.</p>
+          </div>
+          <span className="size-3 rounded-full bg-emerald-500 ring-4 ring-emerald-500/20" />
+        </div>
+        <Link to={`/books/${book.id}/read`} className="mt-4 block">
+          <Button className="w-full">
+            <BookOpenText className="size-4" /> Read now
+          </Button>
+        </Link>
+      </Card>
+    )
+  }
+
   return (
     <Card className="p-5">
       <div className="flex items-center justify-between gap-3">

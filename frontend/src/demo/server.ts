@@ -368,6 +368,7 @@ function bookSummary(b: BookE) {
     totalCopies: copies.filter((c) => c.status !== 'LOST' && c.status !== 'WITHDRAWN').length,
     availableCopies: copies.filter((c) => c.status === 'AVAILABLE').length,
     averageRating: Math.round(b.ratingAvg * 10) / 10, ratingCount: b.ratingCount,
+    freeOnline: gutenbergId(b) !== null,
   }
 }
 
