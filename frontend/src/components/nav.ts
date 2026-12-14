@@ -2,6 +2,7 @@ import {
   ArrowLeftRight,
   BellRing,
   BookMarked,
+  Compass,
   LayoutDashboard,
   Library,
   Receipt,
@@ -20,12 +21,13 @@ export interface NavItem {
   admin?: boolean
   /** Signed-in users only. */
   auth?: boolean
-  /** Shown in the phone's bottom bar. */
-  mobile?: boolean
+  /** Shown in the phone's bottom bar: always, or only for members and visitors. */
+  mobile?: boolean | 'members'
 }
 
 export const navItems: NavItem[] = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, staff: true, mobile: true },
+  { to: '/discover', label: 'Discover', icon: Compass, mobile: 'members' },
   { to: '/catalogue', label: 'Catalogue', icon: Library, mobile: true },
   { to: '/circulation', label: 'Circulation', icon: ArrowLeftRight, staff: true, mobile: true },
   { to: '/holds', label: 'Holds', icon: BookMarked, staff: true },

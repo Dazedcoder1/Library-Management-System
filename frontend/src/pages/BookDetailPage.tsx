@@ -5,8 +5,10 @@ import {
   ArrowLeft,
   BookMarked,
   BookOpenCheck,
+  BookOpenText,
   Building2,
   CalendarDays,
+  ExternalLink,
   FileText,
   Globe,
   Hash,
@@ -535,6 +537,23 @@ export default function BookDetailPage() {
               <StarRating value={b.averageRating} size="md" />
               <span>
                 {b.averageRating.toFixed(1)} · {b.ratingCount} rating{b.ratingCount === 1 ? '' : 's'}
+              </span>
+            </div>
+          )}
+
+          {b.readUrl && /^https?:\/\//i.test(b.readUrl) && (
+            <div className="mt-5 flex flex-wrap items-center gap-3">
+              <a
+                href={b.readUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex h-10 items-center gap-2 rounded-lg bg-emerald-600 px-4 text-sm font-medium text-white shadow-sm transition hover:bg-emerald-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-950"
+              >
+                <BookOpenText className="size-4" /> Read free online
+                <ExternalLink className="size-3.5 opacity-80" />
+              </a>
+              <span className="text-xs text-slate-500 dark:text-slate-400">
+                {b.readUrl.includes('gutenberg.org') ? 'Public domain edition on Project Gutenberg' : 'Opens in a new tab'}
               </span>
             </div>
           )}

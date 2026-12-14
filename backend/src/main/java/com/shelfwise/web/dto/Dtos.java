@@ -71,7 +71,7 @@ public final class Dtos {
                              long availableCopies, double averageRating, int ratingCount,
                              String publisher, Integer pages, String description, List<String> tags, Instant createdAt,
                              List<CopyDto> copies, long holdQueueLength, HoldDto myHold, LoanDto myLoan,
-                             ReviewDto myReview) {}
+                             ReviewDto myReview, String readUrl) {}
 
     public record BookRequest(
             @Size(max = 20, message = "ISBN is too long") String isbn,
@@ -87,7 +87,8 @@ public final class Dtos {
             @Size(max = 500) String coverUrl,
             List<@Size(max = 40) String> tags,
             @Min(value = 0, message = "Copies can't be negative") @Max(value = 50, message = "Add at most 50 copies at once") Integer copies,
-            @Size(max = 60) String shelfLocation) {}
+            @Size(max = 60) String shelfLocation,
+            @Size(max = 500) @Pattern(regexp = "^(https?://.*)?$", message = "Enter a web address that starts with http:// or https://") String readUrl) {}
 
     public record CopyDto(Long id, String barcode, CopyStatus status, String shelfLocation, Instant acquiredAt,
                           Instant dueAt) {}

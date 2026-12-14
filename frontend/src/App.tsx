@@ -20,12 +20,13 @@ const MemberDetailPage = lazy(() => import('./pages/MemberDetailPage'))
 const AccountPage = lazy(() => import('./pages/AccountPage'))
 const NotificationsPage = lazy(() => import('./pages/NotificationsPage'))
 const SettingsPage = lazy(() => import('./pages/SettingsPage'))
+const DiscoverPage = lazy(() => import('./pages/DiscoverPage'))
 
 function Home() {
   const { user, loading, isStaff } = useAuth()
   if (loading) return null
   if (user && isStaff) return <DashboardPage />
-  return <Navigate to="/catalogue" replace />
+  return <Navigate to="/discover" replace />
 }
 
 function Loading() {
@@ -44,6 +45,7 @@ export function App() {
         <Route path="/register" element={<RegisterPage />} />
         <Route element={<Layout />}>
           <Route index element={<Home />} />
+          <Route path="discover" element={<DiscoverPage />} />
           <Route path="catalogue" element={<CataloguePage />} />
           <Route path="books/new" element={<RequireStaff><BookEditorPage /></RequireStaff>} />
           <Route path="books/:id" element={<BookDetailPage />} />

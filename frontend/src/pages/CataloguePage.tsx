@@ -29,6 +29,21 @@ function Availability({ book }: { book: BookSummary }) {
   )
 }
 
+function AvailabilityDot({ book }: { book: BookSummary }) {
+  const [label, dot] =
+    book.totalCopies === 0
+      ? ['No copies', 'bg-slate-300 dark:bg-slate-600']
+      : book.availableCopies > 0
+        ? [`${book.availableCopies} of ${book.totalCopies} available`, 'bg-emerald-500']
+        : ['All on loan', 'bg-amber-500']
+  return (
+    <span className="inline-flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+      <span className={cn('size-1.5 rounded-full', dot)} aria-hidden />
+      {label}
+    </span>
+  )
+}
+
 function BookCard({ book }: { book: BookSummary }) {
   return (
     <Link
@@ -43,9 +58,9 @@ function BookCard({ book }: { book: BookSummary }) {
           {book.title}
         </p>
         <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">{book.authors}</p>
-        <div className="mt-2 flex flex-wrap items-center gap-2">
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <AvailabilityDot book={book} />
           {book.ratingCount > 0 && <StarRating value={book.averageRating} />}
-          <Availability book={book} />
         </div>
       </div>
     </Link>
@@ -246,7 +261,7 @@ export function CataloguePage() {
     <div className="space-y-5">
       <div>
         <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Genre</p>
-        <div className="flex flex-wrap gap-1.5 lg:flex-col lg:gap-0.5">
+        <div className="flex max-h-72 flex-wrap gap-1.5 overflow-y-auto pr-1 lg:max-h-[22rem] lg:flex-col lg:flex-nowrap lg:gap-0.5">
           <button
             type="button"
             onClick={() => update({ genre: null })}

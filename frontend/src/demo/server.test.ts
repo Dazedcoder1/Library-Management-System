@@ -1,4 +1,5 @@
 import { demoFetch, resetDemo } from './server'
+import seed from './seed.json'
 
 async function call(method: string, path: string, token?: string, body?: unknown) {
   const headers: Record<string, string> = {}
@@ -25,8 +26,16 @@ describe('demo server', () => {
     expect(books.body.content.map((b: { title: string }) => b.title)).toEqual(['Project Hail Mary', 'The Martian'])
     const admin = await login('admin@library.local', 'admin123')
     const dash = await call('GET', '/dashboard', admin)
-    expect(dash.body.totals.titles).toBe(33)
+    expect(dash.body.totals.titles).toBe(seed.books.length)
+    expect(seed.books.length).toBeGreaterThan(900)
     expect(dash.body.loansByDay).toHaveLength(30)
+  })
+
+  it('links the free Project Gutenberg books to their online edition', async () => {
+    const free = seed.books.find((b) => b.publisher === 'Project Gutenberg')!
+    const res = await call('GET', `/books/${free.id}`)
+    expect(res.body.readUrl).toMatch(/^https:\/\/www\.gutenberg\.org\/ebooks\/\d+$/)
+    expect(res.body.copies.length).toBeGreaterThan(0)
   })
 
   it('applies the same permission rules as the server', async () => {
@@ -64,6 +73,6 @@ describe('demo server', () => {
     const reg = await call('POST', '/auth/register', undefined, { fullName: 'Asha', email: 'asha@test.local', password: 'password1' })
     expect(reg.status).toBe(201)
     expect((await call('POST', '/auth/register', undefined, { fullName: 'A', email: 'ASHA@test.local', password: 'password1' })).status).toBe(409)
-    expect(localStorage.getItem('shelfwise.demo.v1')).toContain('asha@test.local')
+    expect(localStorage.getItem('shelfwise.demo.v2')).toContain('asha@test.local')
   })
 })

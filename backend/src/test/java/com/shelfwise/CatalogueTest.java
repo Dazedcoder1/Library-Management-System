@@ -39,6 +39,16 @@ class CatalogueTest extends ApiTest {
     }
 
     @Test
+    void booksCanLinkToAFreeOnlineEdition() throws Exception {
+        String id = post("/books", admin, Map.of("title", "Frankenstein", "authors", "Mary Shelley",
+                "readUrl", "https://www.gutenberg.org/ebooks/84")).expect(201).body().get("id").asText();
+        assertThat(get("/books/" + id, null).body().get("readUrl").asText()).isEqualTo("https://www.gutenberg.org/ebooks/84");
+
+        assertThat(post("/books", admin, Map.of("title", "X", "authors", "Y", "readUrl", "javascript:alert(1)"))
+                .expect(400).body().get("fieldErrors").has("readUrl")).isTrue();
+    }
+
+    @Test
     void reviewsUpdateTheAverageRating() throws Exception {
         JsonNode book = newBook("Sapiens", "Yuval Noah Harari", "History", 1);
         String id = book.get("id").asText();

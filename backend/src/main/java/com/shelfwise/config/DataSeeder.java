@@ -137,7 +137,7 @@ public class DataSeeder implements ApplicationRunner {
             String cover = s.isbn() == null ? null : "https://covers.openlibrary.org/b/isbn/" + s.isbn() + "-L.jpg?default=false";
             BookRequest req = new BookRequest(s.isbn(), s.title(), null, s.authors(), s.publisher(), s.year(), s.genre(),
                     s.language(), s.pages(), s.description(), cover, Arrays.asList(s.tags().split(";")),
-                    1 + rnd.nextInt(3), shelves[rnd.nextInt(shelves.length)] + "-" + (1 + rnd.nextInt(9)));
+                    1 + rnd.nextInt(3), shelves[rnd.nextInt(shelves.length)] + "-" + (1 + rnd.nextInt(9)), null);
             Book b = bookService.create(req, null);
             Instant added = now.minus(Duration.ofDays(40 + rnd.nextInt(200)));
             b.setCreatedAt(added);
@@ -246,6 +246,23 @@ public class DataSeeder implements ApplicationRunner {
 
         log.sort(Comparator.comparing(Activity::getCreatedAt));
         activities.saveAll(log);
+
+        seedGutenberg(rnd, now, shelves);
+    }
+
+    /** Adds the bundled Project Gutenberg books, each with one to three copies and a link to read it free. */
+    private void seedGutenberg(Random rnd, Instant now, String[] shelves) {
+        List<GutenbergCatalogue.Entry> entries = GutenbergCatalogue.load();
+        for (GutenbergCatalogue.Entry e : entries) {
+            BookRequest req = new BookRequest(null, e.title(), e.subtitle(), e.authors(), "Project Gutenberg", null,
+                    e.genre(), "English", null, e.description(), e.coverUrl(), e.tags(), 1 + rnd.nextInt(3),
+                    shelves[rnd.nextInt(shelves.length)] + "-" + (1 + rnd.nextInt(9)), e.readUrl());
+            Book b = bookService.create(req, null);
+            Instant added = now.minus(Duration.ofDays(250 + rnd.nextInt(400)));
+            b.setCreatedAt(added);
+            b.setUpdatedAt(added);
+        }
+        if (!entries.isEmpty()) log.info("Added {} free books from Project Gutenberg.", entries.size());
     }
 
     /** Skews borrowing towards the first books in the list so the popularity chart has a shape. */

@@ -25,7 +25,7 @@ import java.util.*;
 public class CatalogueCsvService {
 
     public static final List<String> HEADER = List.of("isbn", "title", "subtitle", "authors", "publisher",
-            "publishedYear", "genre", "language", "pages", "description", "coverUrl", "tags", "copies");
+            "publishedYear", "genre", "language", "pages", "description", "coverUrl", "tags", "copies", "readUrl");
 
     private final BookRepository books;
     private final CopyRepository copies;
@@ -56,7 +56,7 @@ public class CatalogueCsvService {
             List<String> row = Arrays.asList(b.getIsbn(), b.getTitle(), b.getSubtitle(), b.getAuthors(),
                     b.getPublisher(), str(b.getPublishedYear()), b.getGenre(), b.getLanguage(), str(b.getPages()),
                     b.getDescription(), b.getCoverUrl(), b.getTags(),
-                    String.valueOf(counts.getOrDefault(b.getId(), new long[]{0})[0]));
+                    String.valueOf(counts.getOrDefault(b.getId(), new long[]{0})[0]), b.getReadUrl());
             out.append(String.join(",", row.stream().map(CatalogueCsvService::quote).toList())).append("\r\n");
         }
         return out.toString();
@@ -92,7 +92,7 @@ public class CatalogueCsvService {
                         get(row, col, "genre"), get(row, col, "language"), integer(get(row, col, "pages")),
                         get(row, col, "description"), get(row, col, "coverurl"),
                         tags == null ? null : Arrays.asList(tags.split(";")),
-                        Optional.ofNullable(integer(get(row, col, "copies"))).orElse(1), null);
+                        Optional.ofNullable(integer(get(row, col, "copies"))).orElse(1), null, get(row, col, "readurl"));
                 Set<ConstraintViolation<BookRequest>> violations = validator.validate(req);
                 if (!violations.isEmpty()) {
                     skipped++;

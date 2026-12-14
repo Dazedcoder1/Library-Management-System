@@ -9,6 +9,8 @@ It replaces the original console app, which kept data in plain text files and ra
 ## Features
 
 **For members**
+- A Discover home page with a big search box, genre tiles, and shelves of popular, top-rated, new and per-genre books.
+- About 1,000 public-domain books from Project Gutenberg across 24 genres in the demo data. Each one has a "Read free online" link to its Project Gutenberg page.
 - Browse and search the catalogue by title, author, ISBN or tag. Filter by genre, language, year and availability, and sort by newest, most popular or highest rated.
 - Book pages show cover art, availability by copy, "more like this" suggestions, star ratings and reviews.
 - Place holds on books that are out. You see your place in the queue and get a notification when the book is waiting for you.
@@ -23,7 +25,7 @@ It replaces the original console app, which kept data in plain text files and ra
 - Member directory with search, borrowing history, fines, and suspend or reactivate.
 - Fines: overdue fines per day with a per-loan cap, lost-item fees, manual charges, and payments or waivers with a note.
 - Dashboard: totals, a 30-day chart of checkouts and returns, popular titles, genre mix and recent activity.
-- CSV import and export of the catalogue.
+- CSV import and export of the catalogue, including each book's read-online link.
 - Keyboard command palette (Ctrl+K or ⌘K), dark mode, and a layout that works on phones.
 
 **For admins**
@@ -34,7 +36,7 @@ It replaces the original console app, which kept data in plain text files and ra
 - Background jobs send due-soon and overdue reminders and expire holds that weren't collected in time.
 - Token-based sign-in, hashed passwords, and role checks on every endpoint. CSV exports are guarded against spreadsheet formula injection.
 - Interactive API docs at `/swagger-ui.html`.
-- 29 backend tests and 28 frontend tests, run on every push by GitHub Actions.
+- 31 backend tests and 29 frontend tests, run on every push by GitHub Actions.
 
 ## Tech stack
 
@@ -141,6 +143,10 @@ Lending rules, such as loan length and fines, are changed in the app under **Set
 cd backend && ./mvnw test      # API, circulation rules, fines, holds, CSV, permissions
 cd frontend && npm test        # components, pages and the API client
 ```
+
+## Free book catalogue
+
+`backend/src/main/resources/catalog/gutenberg-books.json` holds about 1,000 public-domain books from [Project Gutenberg](https://www.gutenberg.org), picked by genre and download count from Project Gutenberg's own catalogue. The demo seeder adds them with 1 to 3 copies each, and the demo site uses the same list. To refresh it, run the **Refresh book catalogue** workflow, or follow the steps at the top of `scripts/catalog/fetch-gutenberg.mjs` and then run `node scripts/catalog/add-to-demo-seed.mjs` (Node 20 or later).
 
 ## API
 

@@ -183,11 +183,11 @@ function UserMenu() {
 }
 
 export function Layout() {
-  const { user } = useAuth()
+  const { user, isStaff } = useAuth()
   const [drawer, setDrawer] = useState(false)
   const [palette, setPalette] = useState(false)
   const location = useLocation()
-  const mobileItems = useVisibleNav().filter((n) => n.mobile).slice(0, 5)
+  const mobileItems = useVisibleNav().filter((n) => n.mobile === true || (n.mobile === 'members' && !isStaff)).slice(0, 5)
 
   useEffect(() => setDrawer(false), [location.pathname])
 

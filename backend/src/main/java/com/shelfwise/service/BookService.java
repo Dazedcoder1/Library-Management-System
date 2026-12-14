@@ -121,7 +121,7 @@ public class BookService {
         return new BookDetail(s.id(), s.isbn(), s.title(), s.subtitle(), s.authors(), s.genre(), s.language(),
                 s.publishedYear(), s.coverUrl(), s.totalCopies(), s.availableCopies(), s.averageRating(),
                 s.ratingCount(), b.getPublisher(), b.getPages(), b.getDescription(), b.tagList(), b.getCreatedAt(),
-                copyDtos, holds.countByBookIdAndStatus(id, HoldStatus.WAITING), myHold, myLoan, myReview);
+                copyDtos, holds.countByBookIdAndStatus(id, HoldStatus.WAITING), myHold, myLoan, myReview, b.getReadUrl());
     }
 
     @Transactional(readOnly = true)
@@ -176,6 +176,7 @@ public class BookService {
         b.setPages(req.pages());
         b.setDescription(UserService.blankToNull(req.description()));
         b.setCoverUrl(UserService.blankToNull(req.coverUrl()));
+        b.setReadUrl(UserService.blankToNull(req.readUrl()));
         b.setTagList(req.tags());
     }
 
