@@ -1,0 +1,303 @@
+import { useEffect, useRef, useState } from 'react'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { BookOpen, ChevronDown, LogIn, LogOut, Menu, Monitor, Moon, Search, Sun, UserRound, X } from 'lucide-react'
+import { useAuth } from '../hooks/auth'
+import { useSettings } from '../hooks/settings'
+import { useTheme, type ThemeChoice } from '../hooks/theme'
+import { cn } from '../lib/cn'
+import { titleCase } from '../lib/format'
+import { Avatar } from './Avatar'
+import { CommandPalette } from './CommandPalette'
+import { NotificationsBell } from './NotificationsBell'
+import { navItems, type NavItem } from './nav'
+import { Button } from './ui'
+
+function useVisibleNav(): NavItem[] {
+  const { user, isStaff, isAdmin } = useAuth()
+  return navItems.filter((n) => {
+    if (n.staff && !isStaff) return false
+    if (n.admin && !isAdmin) return false
+    if (n.auth && !user) return false
+    return true
+  })
+}
+
+function Brand() {
+  const { libraryName } = useSettings()
+  return (
+    <Link to="/" className="flex items-center gap-2.5 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+      <span className="flex size-9 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-md shadow-indigo-500/30">
+        <BookOpen className="size-5" />
+      </span>
+      <span className="min-w-0 leading-tight">
+        <span className="block text-sm font-semibold text-slate-900 dark:text-white">Shelfwise</span>
+        <span className="block truncate text-[11px] text-slate-500 dark:text-slate-400">{libraryName}</span>
+      </span>
+    </Link>
+  )
+}
+
+function SideNav({ onNavigate }: { onNavigate?: () => void }) {
+  const items = useVisibleNav()
+  return (
+    <nav className="flex flex-col gap-1" aria-label="Main">
+      {items.map((item) => (
+        <NavLink
+          key={item.to}
+          to={item.to}
+          end={item.to === '/'}
+          onClick={onNavigate}
+          className={({ isActive }) =>
+            cn(
+              'flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500',
+              isActive
+                ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-200'
+                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/70 dark:hover:text-white',
+            )
+          }
+        >
+          <item.icon className="size-[18px]" />
+          {item.label}
+        </NavLink>
+      ))}
+    </nav>
+  )
+}
+
+const themeOptions: { value: ThemeChoice; label: string; icon: typeof Sun }[] = [
+  { value: 'light', label: 'Light', icon: Sun },
+  { value: 'dark', label: 'Dark', icon: Moon },
+  { value: 'system', label: 'System', icon: Monitor },
+]
+
+function ThemeToggle() {
+  const { theme, setTheme, resolved } = useTheme()
+  const next: ThemeChoice = theme === 'light' ? 'dark' : theme === 'dark' ? 'system' : 'light'
+  const Icon = theme === 'system' ? Monitor : resolved === 'dark' ? Moon : Sun
+  return (
+    <button
+      type="button"
+      onClick={() => setTheme(next)}
+      className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+      aria-label={`Theme: ${theme}. Switch to ${next}`}
+      title={`Theme: ${titleCase(theme)}`}
+    >
+      <Icon className="size-5" />
+    </button>
+  )
+}
+
+function UserMenu() {
+  const { user, logout } = useAuth()
+  const { theme, setTheme } = useTheme()
+  const navigate = useNavigate()
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const onDoc = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false)
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    document.addEventListener('mousedown', onDoc)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDoc)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+
+  if (!user) {
+    return (
+      <Button size="sm" onClick={() => navigate('/login')}>
+        <LogIn className="size-4" /> Sign in
+      </Button>
+    )
+  }
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        aria-label="Account menu"
+        className="flex items-center gap-2 rounded-lg p-1 pr-2 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:hover:bg-slate-800"
+      >
+        <Avatar name={user.fullName} className="size-8" />
+        <span className="hidden text-left leading-tight md:block">
+          <span className="block max-w-32 truncate text-sm font-medium text-slate-800 dark:text-slate-100">{user.fullName}</span>
+          <span className="block text-[11px] text-slate-500 dark:text-slate-400">{titleCase(user.role)}</span>
+        </span>
+        <ChevronDown className="hidden size-4 text-slate-400 md:block" />
+      </button>
+      {open && (
+        <div className="absolute right-0 z-50 mt-2 w-64 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl dark:border-slate-800 dark:bg-slate-900">
+          <div className="border-b border-slate-100 px-4 py-3 dark:border-slate-800">
+            <p className="truncate text-sm font-medium text-slate-900 dark:text-white">{user.fullName}</p>
+            <p className="truncate text-xs text-slate-500">{user.email}</p>
+            <p className="mt-1 font-mono text-xs text-indigo-600 dark:text-indigo-400">{user.cardNumber}</p>
+          </div>
+          <Link
+            to="/account"
+            onClick={() => setOpen(false)}
+            className="flex items-center gap-2 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            <UserRound className="size-4" /> My account
+          </Link>
+          <div className="px-4 py-2">
+            <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-slate-400">Theme</p>
+            <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
+              {themeOptions.map((o) => (
+                <button
+                  key={o.value}
+                  type="button"
+                  onClick={() => setTheme(o.value)}
+                  aria-pressed={theme === o.value}
+                  className={cn(
+                    'flex items-center justify-center gap-1 rounded-md py-1 text-xs',
+                    theme === o.value
+                      ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-white'
+                      : 'text-slate-500 dark:text-slate-400',
+                  )}
+                >
+                  <o.icon className="size-3.5" /> {o.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false)
+              logout()
+              navigate('/login')
+            }}
+            className="flex w-full items-center gap-2 border-t border-slate-100 px-4 py-2 text-sm text-rose-600 hover:bg-rose-50 dark:border-slate-800 dark:text-rose-400 dark:hover:bg-rose-500/10"
+          >
+            <LogOut className="size-4" /> Sign out
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function Layout() {
+  const { user } = useAuth()
+  const [drawer, setDrawer] = useState(false)
+  const [palette, setPalette] = useState(false)
+  const location = useLocation()
+  const mobileItems = useVisibleNav().filter((n) => n.mobile).slice(0, 5)
+
+  useEffect(() => setDrawer(false), [location.pathname])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setPalette((p) => !p)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
+
+  return (
+    <div className="min-h-dvh bg-slate-50 dark:bg-slate-950">
+      {/* Desktop sidebar */}
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-slate-200 bg-white px-4 py-5 lg:flex dark:border-slate-800 dark:bg-slate-900">
+        <Brand />
+        <div className="mt-8 flex-1 overflow-y-auto">
+          <SideNav />
+        </div>
+        <p className="px-3 text-[11px] text-slate-400">Shelfwise · Library management</p>
+      </aside>
+
+      {/* Mobile drawer */}
+      {drawer && (
+        <div className="fixed inset-0 z-50 lg:hidden">
+          <div className="absolute inset-0 bg-slate-950/50" onClick={() => setDrawer(false)} aria-hidden />
+          <aside className="absolute inset-y-0 left-0 flex w-72 flex-col bg-white px-4 py-5 shadow-2xl dark:bg-slate-900">
+            <div className="flex items-center justify-between">
+              <Brand />
+              <button
+                type="button"
+                onClick={() => setDrawer(false)}
+                className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                aria-label="Close menu"
+              >
+                <X className="size-5" />
+              </button>
+            </div>
+            <div className="mt-6 flex-1 overflow-y-auto">
+              <SideNav onNavigate={() => setDrawer(false)} />
+            </div>
+          </aside>
+        </div>
+      )}
+
+      <div className="lg:pl-64">
+        <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-slate-200 bg-white/80 px-4 backdrop-blur-md sm:px-6 dark:border-slate-800 dark:bg-slate-950/80">
+          <button
+            type="button"
+            onClick={() => setDrawer(true)}
+            className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 lg:hidden dark:hover:bg-slate-800"
+            aria-label="Open menu"
+          >
+            <Menu className="size-5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setPalette(true)}
+            className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 text-left text-sm text-slate-400 transition hover:border-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 sm:max-w-md dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700"
+            aria-label="Search"
+          >
+            <Search className="size-4 shrink-0" />
+            <span className="truncate">Search books{user && user.role !== 'MEMBER' ? ', members' : ''}…</span>
+            <kbd className="ml-auto hidden rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-400 sm:block dark:border-slate-700 dark:bg-slate-800">
+              {isMac ? '⌘' : 'Ctrl'} K
+            </kbd>
+          </button>
+          <div className="ml-auto flex items-center gap-1">
+            <ThemeToggle />
+            {user && <NotificationsBell />}
+            <UserMenu />
+          </div>
+        </header>
+
+        <main className="mx-auto w-full max-w-7xl px-4 pb-28 pt-6 sm:px-6 lg:px-8 lg:pb-12">
+          <Outlet />
+        </main>
+      </div>
+
+      {/* Phone bottom bar */}
+      {mobileItems.length > 1 && (
+        <nav
+          className="fixed inset-x-0 bottom-0 z-30 flex border-t border-slate-200 bg-white/95 px-2 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden dark:border-slate-800 dark:bg-slate-900/95"
+          aria-label="Quick"
+        >
+          {mobileItems.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.to === '/'}
+              className={({ isActive }) =>
+                cn(
+                  'flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] font-medium',
+                  isActive ? 'text-indigo-600 dark:text-indigo-300' : 'text-slate-500 dark:text-slate-400',
+                )
+              }
+            >
+              <item.icon className="size-5" />
+              {item.label.replace('My account', 'Account')}
+            </NavLink>
+          ))}
+        </nav>
+      )}
+
+      <CommandPalette open={palette} onClose={() => setPalette(false)} />
+    </div>
+  )
+}

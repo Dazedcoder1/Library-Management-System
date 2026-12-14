@@ -1,0 +1,166 @@
+import { http, request, type Query } from './client'
+import type {
+  AppNotification,
+  AuthResponse,
+  BookDetail,
+  BookRequest,
+  BookSummary,
+  Copy,
+  CopyStatus,
+  Dashboard,
+  Fine,
+  FineReason,
+  Hold,
+  ImportResult,
+  Loan,
+  MeSummary,
+  Page,
+  ReturnResult,
+  Review,
+  Role,
+  Settings,
+  User,
+  UserStatus,
+} from './types'
+
+export const authApi = {
+  login: (email: string, password: string) => http.post<AuthResponse>('/auth/login', { email, password }),
+  register: (body: { fullName: string; email: string; password: string; phone?: string }) =>
+    http.post<AuthResponse>('/auth/register', body),
+  me: () => http.get<User>('/auth/me'),
+  updateMe: (body: { fullName: string; phone?: string | null }) => http.put<User>('/auth/me', body),
+  changePassword: (body: { currentPassword: string; newPassword: string }) =>
+    http.post<void>('/auth/me/password', body),
+}
+
+export interface BookQuery extends Query {
+  q?: string
+  genre?: string
+  language?: string
+  available?: boolean
+  yearFrom?: number
+  yearTo?: number
+  sort?: string
+  page?: number
+  size?: number
+}
+
+export const booksApi = {
+  list: (query: BookQuery) => http.get<Page<BookSummary>>('/books', query),
+  genres: () => http.get<{ genre: string; count: number }[]>('/books/genres'),
+  get: (id: number) => http.get<BookDetail>(`/books/${id}`),
+  similar: (id: number) => http.get<BookSummary[]>(`/books/${id}/similar`),
+  create: (body: BookRequest) => http.post<BookDetail>('/books', body),
+  update: (id: number, body: BookRequest) => http.put<BookDetail>(`/books/${id}`, body),
+  remove: (id: number) => http.del(`/books/${id}`),
+  addCopies: (id: number, body: { count: number; shelfLocation?: string | null }) =>
+    http.post<Copy[]>(`/books/${id}/copies`, body),
+  updateCopy: (id: number, body: { status?: CopyStatus; shelfLocation?: string | null }) =>
+    http.patch<Copy>(`/copies/${id}`, body),
+  removeCopy: (id: number) => http.del(`/copies/${id}`),
+  reviews: (id: number) => http.get<Review[]>(`/books/${id}/reviews`),
+  review: (id: number, body: { rating: number; comment?: string }) =>
+    http.post<Review>(`/books/${id}/reviews`, body),
+  removeReview: (id: number) => http.del(`/reviews/${id}`),
+  exportCsv: () => request<Response>('/books/export', { raw: true }),
+  importCsv: (file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return request<ImportResult>('/books/import', { method: 'POST', body: form })
+  },
+}
+
+export interface UserQuery extends Query {
+  q?: string
+  role?: Role | ''
+  status?: UserStatus | ''
+  page?: number
+  size?: number
+}
+
+export const usersApi = {
+  list: (query: UserQuery) => http.get<Page<User>>('/users', query),
+  get: (id: number) => http.get<User>(`/users/${id}`),
+  byCard: (card: string) => http.get<User>(`/users/by-card/${encodeURIComponent(card)}`),
+  create: (body: { fullName: string; email: string; phone?: string; password: string; role?: Role }) =>
+    http.post<User>('/users', body),
+  update: (id: number, body: { fullName: string; phone?: string | null; status: UserStatus; role?: Role }) =>
+    http.put<User>(`/users/${id}`, body),
+  remove: (id: number) => http.del(`/users/${id}`),
+}
+
+export type LoanFilter = 'ACTIVE' | 'OVERDUE' | 'RETURNED' | 'LOST' | 'ALL'
+
+export const loansApi = {
+  list: (query: { status?: LoanFilter; memberId?: number; q?: string; page?: number; size?: number }) =>
+    http.get<Page<Loan>>('/loans', query),
+  checkout: (body: { memberId?: number; cardNumber?: string; barcode: string }) =>
+    http.post<Loan>('/loans/checkout', body),
+  renew: (id: number) => http.post<Loan>(`/loans/${id}/renew`),
+  returnLoan: (id: number) => http.post<ReturnResult>(`/loans/${id}/return`),
+  returnByBarcode: (barcode: string) => http.post<ReturnResult>('/loans/return', { barcode }),
+  markLost: (id: number) => http.post<Loan>(`/loans/${id}/lost`),
+}
+
+export const holdsApi = {
+  list: (query: { status?: 'WAITING' | 'READY' | 'ALL'; memberId?: number; page?: number; size?: number }) =>
+    http.get<Page<Hold>>('/holds', query),
+  place: (bookId: number, memberId?: number) => http.post<Hold>('/holds', { bookId, memberId }),
+  cancel: (id: number) => http.del(`/holds/${id}`),
+  checkout: (id: number) => http.post<Loan>(`/holds/${id}/checkout`),
+}
+
+export const finesApi = {
+  list: (query: { status?: 'UNPAID' | 'PAID' | 'WAIVED' | 'ALL'; memberId?: number; page?: number; size?: number }) =>
+    http.get<Page<Fine>>('/fines', query),
+  create: (body: { memberId: number; amount: number; reason: FineReason; note?: string }) =>
+    http.post<Fine>('/fines', body),
+  pay: (id: number) => http.post<Fine>(`/fines/${id}/pay`),
+  waive: (id: number, note?: string) => http.post<Fine>(`/fines/${id}/waive`, { note }),
+}
+
+export const meApi = {
+  summary: () => http.get<MeSummary>('/me/summary'),
+  loans: (status: 'ACTIVE' | 'HISTORY' = 'ACTIVE') => http.get<Loan[]>('/me/loans', { status }),
+  holds: () => http.get<Hold[]>('/me/holds'),
+  fines: () => http.get<Fine[]>('/me/fines'),
+}
+
+export const notificationsApi = {
+  list: () => http.get<AppNotification[]>('/notifications'),
+  unreadCount: () => http.get<{ count: number }>('/notifications/unread-count'),
+  markRead: (id: number) => http.post<void>(`/notifications/${id}/read`),
+  markAllRead: () => http.post<void>('/notifications/read-all'),
+}
+
+export const dashboardApi = {
+  get: () => http.get<Dashboard>('/dashboard'),
+}
+
+export const settingsApi = {
+  get: () => http.get<Settings>('/settings'),
+  update: (body: Settings) => http.put<Settings>('/settings', body),
+}
+
+/** Book metadata from Open Library, used to prefill the book editor. */
+export interface OpenLibraryBook {
+  title?: string
+  subtitle?: string
+  authors?: { name: string }[]
+  publishers?: { name: string }[]
+  publish_date?: string
+  number_of_pages?: number
+  cover?: { small?: string; medium?: string; large?: string }
+  subjects?: { name: string }[]
+}
+
+export async function lookupIsbn(isbn: string): Promise<OpenLibraryBook | null> {
+  const clean = isbn.replace(/[^0-9Xx]/g, '')
+  if (!clean) return null
+  const res = await fetch(
+    `https://openlibrary.org/api/books?bibkeys=ISBN:${clean}&format=json&jscmd=data`,
+  )
+  if (!res.ok) throw new Error('Open Library did not answer. Try again later.')
+  const data = (await res.json()) as Record<string, OpenLibraryBook>
+  return data[`ISBN:${clean}`] ?? null
+}
