@@ -54,9 +54,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       tokenStore.clear()
       setUser(null)
       queryClient.clear()
-      if (!window.location.pathname.startsWith('/login')) {
-        const next = encodeURIComponent(window.location.pathname + window.location.search)
-        window.history.pushState({}, '', `/login?next=${next}`)
+      // Paths are relative to the app's base (the site may be served from a sub-folder).
+      const base = import.meta.env.BASE_URL.replace(/\/$/, '')
+      const path = window.location.pathname.slice(base.length) || '/'
+      if (!path.startsWith('/login')) {
+        const next = encodeURIComponent(path + window.location.search)
+        window.history.pushState({}, '', `${base}/login?next=${next}`)
         window.dispatchEvent(new PopStateEvent('popstate'))
       }
     })

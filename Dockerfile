@@ -23,4 +23,6 @@ RUN useradd --system --uid 10001 shelfwise && mkdir -p /app/data && chown shelfw
 COPY --from=server /app/backend/target/shelfwise-*.jar app.jar
 USER shelfwise
 EXPOSE 8080
+# Let the JVM use most of a small container's memory (the default is a quarter).
+ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75"
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

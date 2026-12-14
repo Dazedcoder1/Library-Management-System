@@ -1,0 +1,4 @@
+# Used on Render (see render.yaml), which passes the database details as separate values.
+spring:
+  datasource:
+    url: jdbc:postgresql://${DATABASE_HOST}:${DATABASE_PORT:5432}/${DATABASE_NAME}
