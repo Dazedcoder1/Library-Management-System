@@ -43,13 +43,18 @@ public class SettingsService {
         s.setLostItemFee(dto.lostItemFee());
         s.setHoldPickupDays(dto.holdPickupDays());
         s.setFineBlockThreshold(dto.fineBlockThreshold());
-        activity.record(actor, "SETTINGS", "updated the lending policy");
+        String note = dto.announcement() == null ? "" : dto.announcement().strip();
+        s.setAnnouncement(note.isEmpty() ? null : note);
+        if (dto.allowRegistration() != null) s.setAllowRegistration(dto.allowRegistration());
+        if (dto.readerEnabled() != null) s.setReaderEnabled(dto.readerEnabled());
+        activity.record(actor, "SETTINGS", "updated the library settings");
         return toDto(repo.save(s));
     }
 
     private static SettingsDto toDto(LibrarySettings s) {
         return new SettingsDto(s.getLibraryName(), s.getCurrency(), s.getLoanDays(), s.getRenewalDays(),
                 s.getMaxRenewals(), s.getMaxActiveLoans(), s.getFinePerDay(), s.getMaxFinePerLoan(),
-                s.getLostItemFee(), s.getHoldPickupDays(), s.getFineBlockThreshold());
+                s.getLostItemFee(), s.getHoldPickupDays(), s.getFineBlockThreshold(), s.getAnnouncement(),
+                s.isAllowRegistration(), s.isReaderEnabled());
     }
 }

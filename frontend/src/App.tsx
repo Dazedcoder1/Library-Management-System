@@ -21,6 +21,9 @@ const AccountPage = lazy(() => import('./pages/AccountPage'))
 const NotificationsPage = lazy(() => import('./pages/NotificationsPage'))
 const SettingsPage = lazy(() => import('./pages/SettingsPage'))
 const DiscoverPage = lazy(() => import('./pages/DiscoverPage'))
+const ReaderPage = lazy(() => import('./pages/ReaderPage'))
+const ShelfPage = lazy(() => import('./pages/ShelfPage'))
+const AdminPage = lazy(() => import('./pages/AdminPage'))
 
 function Home() {
   const { user, loading, isStaff } = useAuth()
@@ -43,6 +46,7 @@ export function App() {
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
+        <Route path="/books/:id/read" element={<ReaderPage />} />
         <Route element={<Layout />}>
           <Route index element={<Home />} />
           <Route path="discover" element={<DiscoverPage />} />
@@ -56,6 +60,8 @@ export function App() {
           <Route path="members" element={<RequireStaff><MembersPage /></RequireStaff>} />
           <Route path="members/:id" element={<RequireStaff><MemberDetailPage /></RequireStaff>} />
           <Route path="account" element={<RequireAuth><AccountPage /></RequireAuth>} />
+          <Route path="shelf" element={<RequireAuth><ShelfPage /></RequireAuth>} />
+          <Route path="admin" element={<RequireAdmin><AdminPage /></RequireAdmin>} />
           <Route path="notifications" element={<RequireAuth><NotificationsPage /></RequireAuth>} />
           <Route path="settings" element={<RequireAdmin><SettingsPage /></RequireAdmin>} />
           <Route path="*" element={<NotFoundPage />} />

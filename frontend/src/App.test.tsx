@@ -127,6 +127,9 @@ describe('App', () => {
       myLoan: null,
       myReview: null,
       readUrl: 'https://www.gutenberg.org/ebooks/10007',
+      readable: true,
+      favorite: false,
+      myProgress: 42,
     }
     mockApi({
       '/api/auth/me': memberUser,
@@ -141,6 +144,8 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: /Place a hold/ })).toBeInTheDocument()
     expect(screen.getByText('All copies on loan')).toBeInTheDocument()
     expect(screen.getByText('#classic')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /Read free online/ })).toHaveAttribute('href', 'https://www.gutenberg.org/ebooks/10007')
+    expect(screen.getByRole('link', { name: /Continue reading/ })).toHaveAttribute('href', '/books/5/read')
+    expect(screen.getByText('42%')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save to my shelf' })).toBeInTheDocument()
   })
 })

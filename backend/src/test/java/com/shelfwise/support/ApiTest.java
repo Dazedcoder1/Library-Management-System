@@ -43,17 +43,25 @@ public abstract class ApiTest {
         public MutableClock testClock() {
             return new MutableClock(START);
         }
+
+        @Bean
+        @Primary
+        public FakeGutenberg fakeGutenberg() {
+            return new FakeGutenberg();
+        }
     }
 
     @Autowired protected MockMvc mvc;
     @Autowired protected ObjectMapper json;
     @Autowired protected MutableClock clock;
+    @Autowired protected FakeGutenberg gutenberg;
 
     protected String admin;
 
     @BeforeEach
     void baseSetUp() throws Exception {
         clock.set(START);
+        gutenberg.clear();
         admin = login("admin@library.local", "admin123");
     }
 

@@ -13,3 +13,4 @@ frontend/coverage/
 *.iml
 .DS_Store
 .env
+frontend/demo-texts/

@@ -27,6 +27,8 @@ public class User {
     private UserStatus status = UserStatus.ACTIVE;
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
+    @Column(name = "reading_goal")
+    private Integer readingGoal;
 
     public boolean isStaff() { return role == Role.ADMIN || role == Role.LIBRARIAN; }
 
@@ -47,4 +49,7 @@ public class User {
     public void setStatus(UserStatus status) { this.status = status; }
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
+
+    public Integer getReadingGoal() { return readingGoal; }
+    public void setReadingGoal(Integer readingGoal) { this.readingGoal = readingGoal; }
 }

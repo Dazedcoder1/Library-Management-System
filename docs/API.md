@@ -146,6 +146,37 @@ Every error returns `{ status, error, message, fieldErrors?: { [field]: message 
 | GET | `/me/holds` | active holds → `Hold[]` |
 | GET | `/me/fines` | all own fines → `Fine[]` |
 
+## Reading
+
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| GET | `/books/{id}/text` | public | `{ bookId, title, authors, text, chapters: [{ title, offset }], sourceUrl }`. 404 when the book has no free text, 403 when reading is turned off |
+| GET | `/me/reading` | signed in | `Reading[]`, most recent first |
+| PUT | `/me/reading/{bookId}` | signed in | `{ position, percent }` saves your place; 98% or more marks the book finished → `Reading` |
+| DELETE | `/me/reading/{bookId}` | signed in | 204 |
+| GET | `/me/stats` | signed in | `{ readingGoal, finishedThisYear, finishedTotal, inProgress, saved }` |
+| PUT | `/me/goal` | signed in | `{ goal }` (1 to 1000, or null to clear) → stats |
+| GET | `/me/favorites` | signed in | `BookSummary[]` |
+| PUT / DELETE | `/books/{id}/favorite` | signed in | 204 |
+
+`Reading`: `{ bookId, title, authors, coverUrl, genre, position, percent, startedAt, updatedAt, finishedAt }`
+
+`BookDetail` also has `readable` (the app can show the text), `favorite` and `myProgress` (percent, or null).
+
+## Admin portal (ADMIN)
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/admin/overview` | `{ users, books, reading, reviews, signupsByDay[30], mostRead[] }` |
+| GET | `/admin/activity` | `q`, `action`, `page`, `size` → `Page<Activity>` |
+| GET | `/admin/activity/actions` | the kinds of activity in the log |
+| GET | `/admin/reviews` | `q`, `rating`, `page`, `size` → `Page<{ id, bookId, bookTitle, memberId, memberName, rating, comment, createdAt }>` |
+| POST | `/admin/users/{id}/password` | `{ newPassword }` (8+ characters) → 204 |
+| POST | `/admin/books/bulk` | `{ ids[], action: "DELETE"\|"SET_GENRE"\|"ADD_COPY", genre? }` → `{ done, skipped, errors[] }` |
+| POST | `/admin/gutenberg` | `{ gutenbergId, copies? }` adds a public-domain book → 201 `BookDetail` |
+| GET | `/admin/texts` | `{ freeBooks, stored, running, queued, done, failed, lastError }` |
+| POST | `/admin/texts` | `{ limit }` downloads that many missing texts in the background → status |
+
 ## Notifications
 
 | Method | Path | Notes |
@@ -179,9 +210,11 @@ Every error returns `{ status, error, message, fieldErrors?: { [field]: message 
 `Settings`:
 ```
 { libraryName, currency (ISO code, e.g. "INR"), loanDays, renewalDays, maxRenewals, maxActiveLoans,
-  finePerDay, maxFinePerLoan, lostItemFee, holdPickupDays, fineBlockThreshold }
+  finePerDay, maxFinePerLoan, lostItemFee, holdPickupDays, fineBlockThreshold,
+  announcement (up to 500 characters, or null), allowRegistration, readerEnabled }
 ```
 A member whose unpaid fines reach `fineBlockThreshold` can't borrow, renew or place holds until they pay.
+When `allowRegistration` is false, `POST /auth/register` answers 403 and only staff can create accounts.
 
 ## Demo accounts (seeded when `app.seed-demo=true`, the default for local runs)
 

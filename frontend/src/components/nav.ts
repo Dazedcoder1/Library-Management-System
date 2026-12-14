@@ -2,6 +2,8 @@ import {
   ArrowLeftRight,
   BellRing,
   BookMarked,
+  BookHeart,
+  ShieldCheck,
   Compass,
   LayoutDashboard,
   Library,
@@ -33,7 +35,9 @@ export const navItems: NavItem[] = [
   { to: '/holds', label: 'Holds', icon: BookMarked, staff: true },
   { to: '/members', label: 'Members', icon: Users, staff: true, mobile: true },
   { to: '/fines', label: 'Fines', icon: Receipt, staff: true },
+  { to: '/shelf', label: 'My shelf', icon: BookHeart, auth: true, mobile: 'members' },
   { to: '/account', label: 'My account', icon: UserRound, auth: true, mobile: true },
   { to: '/notifications', label: 'Notifications', icon: BellRing, auth: true },
+  { to: '/admin', label: 'Admin portal', icon: ShieldCheck, admin: true },
   { to: '/settings', label: 'Settings', icon: Settings, admin: true },
 ]

@@ -33,10 +33,12 @@ public class BookService {
     private final ActivityService activity;
     private final HoldService holdService;
     private final Clock clock;
+    private final ReadingService reading;
 
     public BookService(BookRepository books, CopyRepository copies, LoanRepository loans, HoldRepository holds,
                        ReviewRepository reviews, DtoMapper mapper, ActivityService activity, HoldService holdService,
-                       Clock clock) {
+                       Clock clock, ReadingService reading) {
+        this.reading = reading;
         this.books = books;
         this.copies = copies;
         this.loans = loans;
@@ -121,7 +123,8 @@ public class BookService {
         return new BookDetail(s.id(), s.isbn(), s.title(), s.subtitle(), s.authors(), s.genre(), s.language(),
                 s.publishedYear(), s.coverUrl(), s.totalCopies(), s.availableCopies(), s.averageRating(),
                 s.ratingCount(), b.getPublisher(), b.getPages(), b.getDescription(), b.tagList(), b.getCreatedAt(),
-                copyDtos, holds.countByBookIdAndStatus(id, HoldStatus.WAITING), myHold, myLoan, myReview, b.getReadUrl());
+                copyDtos, holds.countByBookIdAndStatus(id, HoldStatus.WAITING), myHold, myLoan, myReview, b.getReadUrl(),
+                reading.readable(b), reading.isFavorite(id, viewer), reading.percentFor(id, viewer));
     }
 
     @Transactional(readOnly = true)
@@ -152,9 +155,19 @@ public class BookService {
     }
 
     @Transactional
+    public void setGenre(Long id, String genre, User actor) {
+        Book b = require(id);
+        b.setGenre(genre);
+        b.setUpdatedAt(clock.instant());
+        activity.record(actor, "BOOK_UPDATED", "moved " + b.getTitle() + " to " + genre);
+    }
+
+    @Transactional
     public BookDetail update(Long id, BookRequest req, User actor) {
         Book b = require(id);
+        String oldReadUrl = b.getReadUrl();
         apply(b, req);
+        if (!java.util.Objects.equals(oldReadUrl, b.getReadUrl())) reading.dropText(id);
         b.setUpdatedAt(clock.instant());
         activity.record(actor, "BOOK_UPDATED", "updated " + b.getTitle());
         return detail(id, actor);

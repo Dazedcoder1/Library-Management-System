@@ -34,6 +34,11 @@ public class LibrarySettings {
     private int holdPickupDays;
     @Column(name = "fine_block_threshold", nullable = false, precision = 10, scale = 2)
     private BigDecimal fineBlockThreshold;
+    private String announcement;
+    @Column(name = "allow_registration", nullable = false)
+    private boolean allowRegistration = true;
+    @Column(name = "reader_enabled", nullable = false)
+    private boolean readerEnabled = true;
 
     public Long getId() { return id; }
     public String getLibraryName() { return libraryName; }
@@ -58,4 +63,10 @@ public class LibrarySettings {
     public void setHoldPickupDays(int holdPickupDays) { this.holdPickupDays = holdPickupDays; }
     public BigDecimal getFineBlockThreshold() { return fineBlockThreshold; }
     public void setFineBlockThreshold(BigDecimal fineBlockThreshold) { this.fineBlockThreshold = fineBlockThreshold; }
+    public String getAnnouncement() { return announcement; }
+    public void setAnnouncement(String announcement) { this.announcement = announcement; }
+    public boolean isAllowRegistration() { return allowRegistration; }
+    public void setAllowRegistration(boolean allowRegistration) { this.allowRegistration = allowRegistration; }
+    public boolean isReaderEnabled() { return readerEnabled; }
+    public void setReaderEnabled(boolean readerEnabled) { this.readerEnabled = readerEnabled; }
 }

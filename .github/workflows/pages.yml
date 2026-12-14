@@ -28,7 +28,17 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
+      # The demo has no server, so the texts of its most popular free books are shipped as files.
+      - name: Restore book texts
+        uses: actions/cache@v4
+        with:
+          path: frontend/demo-texts
+          key: demo-texts-${{ hashFiles('frontend/src/demo/seed.json', 'scripts/catalog/fetch-demo-texts.mjs') }}
+          restore-keys: demo-texts-
+      - name: Download book texts from Project Gutenberg
+        run: node ../scripts/catalog/fetch-demo-texts.mjs src/demo/seed.json demo-texts 80
       - run: npm run build:demo -- --base=/${{ github.event.repository.name }}/
+      - run: mkdir -p dist/texts && cp demo-texts/*.txt demo-texts/index.json dist/texts/
       # GitHub Pages serves 404.html for unknown paths, which lets links like /books/5 open the app.
       - run: cp dist/index.html dist/404.html && touch dist/.nojekyll
       - name: Publish to gh-pages

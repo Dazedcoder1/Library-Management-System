@@ -5,11 +5,12 @@ import type { Settings } from '../api/types'
 import { ApiError } from '../api/client'
 import { useToast } from '../hooks/toast'
 import { formatMoney } from '../lib/format'
-import { Button, Card, CardHeader, Field, Input, PageHeader, Select, Skeleton } from '../components/ui'
+import { Button, Card, CardHeader, Field, Input, PageHeader, Select, Skeleton, Textarea } from '../components/ui'
+import { Toggle } from '../components/Toggle'
 
 const CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'JPY', 'AUD', 'CAD', 'SGD', 'AED', 'BDT']
 
-type NumKey = Exclude<keyof Settings, 'libraryName' | 'currency'>
+type NumKey = Exclude<keyof Settings, 'libraryName' | 'currency' | 'announcement' | 'allowRegistration' | 'readerEnabled'>
 
 const sections: { title: string; description: string; fields: { key: NumKey; label: string; hint?: string; money?: boolean; step?: string }[] }[] = [
   {
@@ -39,7 +40,7 @@ const sections: { title: string; description: string; fields: { key: NumKey; lab
   },
 ]
 
-export default function SettingsPage() {
+export default function SettingsPage({ embedded = false }: { embedded?: boolean }) {
   const toast = useToast()
   const qc = useQueryClient()
   const query = useQuery({ queryKey: ['settings'], queryFn: settingsApi.get })
@@ -54,7 +55,7 @@ export default function SettingsPage() {
   if (!form) {
     return (
       <>
-        <PageHeader title="Settings" />
+        {!embedded && <PageHeader title="Settings" />}
         <Skeleton className="h-96" />
       </>
     )
@@ -80,7 +81,7 @@ export default function SettingsPage() {
 
   return (
     <>
-      <PageHeader title="Settings" description="Library-wide rules. Changes apply to new loans and fines." />
+      {!embedded && <PageHeader title="Settings" description="Library-wide rules. Changes apply to new loans and fines." />}
       <form onSubmit={submit} className="space-y-6" noValidate>
         <Card>
           <CardHeader title="General" />
@@ -99,6 +100,35 @@ export default function SettingsPage() {
                 </Select>
               )}
             </Field>
+          </div>
+        </Card>
+        <Card>
+          <CardHeader title="Members and reading" description="What visitors and members can do on the website." />
+          <div className="space-y-4 p-5">
+            <Field label="Announcement" hint="Shown at the top of every page. Leave empty to hide it." error={errors.announcement}>
+              {(id) => (
+                <Textarea
+                  id={id}
+                  rows={2}
+                  maxLength={500}
+                  value={form.announcement ?? ''}
+                  placeholder="The library is closed on Monday for a public holiday."
+                  onChange={(e) => setForm({ ...form, announcement: e.target.value })}
+                />
+              )}
+            </Field>
+            <Toggle
+              checked={form.allowRegistration !== false}
+              onChange={(on) => setForm({ ...form, allowRegistration: on })}
+              label="Let people sign up on the website"
+              description="When this is off, only staff can create accounts."
+            />
+            <Toggle
+              checked={form.readerEnabled !== false}
+              onChange={(on) => setForm({ ...form, readerEnabled: on })}
+              label="Let members read free books online"
+              description="Shows a Read now button on books from Project Gutenberg."
+            />
           </div>
         </Card>
         {sections.map((section) => (

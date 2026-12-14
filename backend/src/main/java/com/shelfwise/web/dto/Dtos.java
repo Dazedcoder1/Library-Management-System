@@ -71,7 +71,8 @@ public final class Dtos {
                              long availableCopies, double averageRating, int ratingCount,
                              String publisher, Integer pages, String description, List<String> tags, Instant createdAt,
                              List<CopyDto> copies, long holdQueueLength, HoldDto myHold, LoanDto myLoan,
-                             ReviewDto myReview, String readUrl) {}
+                             ReviewDto myReview, String readUrl, boolean readable, boolean favorite,
+                             Double myProgress) {}
 
     public record BookRequest(
             @Size(max = 20, message = "ISBN is too long") String isbn,
@@ -172,5 +173,62 @@ public final class Dtos {
             @NotNull @DecimalMin(value = "0", message = "Can't be negative") @Digits(integer = 8, fraction = 2) BigDecimal maxFinePerLoan,
             @NotNull @DecimalMin(value = "0", message = "Can't be negative") @Digits(integer = 8, fraction = 2) BigDecimal lostItemFee,
             @NotNull @Min(value = 1, message = "At least 1 day") @Max(60) Integer holdPickupDays,
-            @NotNull @DecimalMin(value = "0", message = "Can't be negative") @Digits(integer = 8, fraction = 2) BigDecimal fineBlockThreshold) {}
+            @NotNull @DecimalMin(value = "0", message = "Can't be negative") @Digits(integer = 8, fraction = 2) BigDecimal fineBlockThreshold,
+            @Size(max = 500, message = "Keep the announcement under 500 characters") String announcement,
+            Boolean allowRegistration,
+            Boolean readerEnabled) {}
+
+    // ---- reading ----
+
+    public record ChapterDto(String title, int offset) {}
+
+    public record BookTextDto(Long bookId, String title, String authors, String text, List<ChapterDto> chapters,
+                              String sourceUrl) {}
+
+    public record ProgressRequest(@NotNull @Min(0) Integer position,
+                                  @NotNull @DecimalMin("0") @DecimalMax("100") BigDecimal percent) {}
+
+    public record ReadingDto(Long bookId, String title, String authors, String coverUrl, String genre, int position,
+                             double percent, Instant startedAt, Instant updatedAt, Instant finishedAt) {}
+
+    public record ReadingStats(Integer readingGoal, long finishedThisYear, long finishedTotal, long inProgress,
+                               long saved) {}
+
+    public record GoalRequest(@Min(value = 1, message = "Pick at least 1 book") @Max(value = 1000, message = "Pick at most 1000 books") Integer goal) {}
+
+    // ---- admin ----
+
+    public record UserCounts(long total, long admins, long librarians, long members, long suspended) {}
+
+    public record BookCounts(long titles, long copies, long freeBooks, long textsStored) {}
+
+    public record ReadingCounts(long readers, long booksStarted, long booksFinished) {}
+
+    public record SignupDay(LocalDate date, long count) {}
+
+    public record MostRead(Long bookId, String title, String authors, String coverUrl, long readers) {}
+
+    public record AdminOverview(UserCounts users, BookCounts books, ReadingCounts reading, long reviews,
+                                List<SignupDay> signupsByDay, List<MostRead> mostRead) {}
+
+    public record AdminReviewDto(Long id, Long bookId, String bookTitle, Long memberId, String memberName, int rating,
+                                 String comment, Instant createdAt) {}
+
+    public record PasswordResetRequest(@NotBlank @Size(min = 8, max = 100, message = "Use at least 8 characters") String newPassword) {}
+
+    public enum BulkAction { DELETE, SET_GENRE, ADD_COPY }
+
+    public record BulkBooksRequest(@NotEmpty(message = "Pick at least one book") @Size(max = 500) List<@NotNull Long> ids,
+                                   @NotNull(message = "Pick an action") BulkAction action,
+                                   @Size(max = 60) String genre) {}
+
+    public record TextStoreStatus(long freeBooks, long stored, boolean running, int queued, int done, int failed,
+                                  String lastError) {}
+
+    public record PrefetchRequest(@NotNull @Min(value = 1, message = "Pick at least 1 book") @Max(value = 2000, message = "Pick at most 2000 books") Integer limit) {}
+
+    public record BulkResult(int done, int skipped, List<String> errors) {}
+
+    public record GutenbergImportRequest(@NotNull(message = "Enter a Project Gutenberg book number") @Min(value = 1, message = "Enter a valid book number") @Max(value = 10_000_000, message = "Enter a valid book number") Integer gutenbergId,
+                                         @Min(0) @Max(50) Integer copies) {}
 }

@@ -15,6 +15,9 @@ export const DEFAULT_SETTINGS: Settings = {
   lostItemFee: 500,
   holdPickupDays: 3,
   fineBlockThreshold: 100,
+  announcement: null,
+  allowRegistration: true,
+  readerEnabled: true,
 }
 
 export function useSettings(): Settings {
