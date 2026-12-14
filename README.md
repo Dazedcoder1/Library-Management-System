@@ -46,7 +46,7 @@ It replaces the original console app, which kept data in plain text files and ra
 - Interactive API docs at `/swagger-ui.html`.
 - Book texts are fetched from Project Gutenberg the first time someone opens a book, then stored compressed in the library's own database, so later reads don't depend on Project Gutenberg.
 - Gentle animations throughout (page transitions, sections that fade in as you scroll, page turns in the reader), switched off for people who ask their device for reduced motion.
-- 39 backend tests and 35 frontend tests, run on every push by GitHub Actions.
+- 42 backend tests and 35 frontend tests, run on every push by GitHub Actions.
 
 ## Tech stack
 
@@ -119,15 +119,15 @@ The `Demo site` workflow builds the web app in demo mode and publishes it to the
 
 The demo has no server to fetch book texts, so the workflow downloads the texts of the 80 most popular free books with `scripts/catalog/fetch-demo-texts.mjs` and ships them with the site. Other free books link to Project Gutenberg in the demo; in the full app every free book can be read.
 
-### Full app (Render)
+### Full app (Render and Neon)
 
-`render.yaml` sets up the server and a PostgreSQL database on [Render](https://render.com)'s free plan:
+The server runs on [Render](https://render.com)'s free plan and keeps its data in a free [Neon](https://neon.tech) PostgreSQL database. `render.yaml` sets up the server.
 
-1. Sign in to Render and choose **New > Blueprint**.
-2. Pick this repository. Render reads `render.yaml`.
-3. Enter an admin password when it asks for `APP_ADMIN_PASSWORD`, then apply.
+1. In Neon, create a project. On its dashboard, press **Connect** and copy the connection string. Turn off **Connection pooling** first, so the address has no `-pooler` in it; the app updates its tables on start and needs a direct connection for that.
+2. In Render, choose **New > Blueprint** and pick this repository. Render reads `render.yaml`.
+3. Paste the Neon connection string into `DATABASE_URL`, choose an admin password for `APP_ADMIN_PASSWORD`, then apply.
 
-Render builds the Docker image and gives the app its own address. A free Render database is deleted after 30 days unless you upgrade it, and a free web service sleeps when nobody uses it, so the first visit after a break takes about a minute.
+Render builds the Docker image and gives the app its own address. The app creates its tables in Neon on the first start. A free Render web service sleeps when nobody uses it, so the first visit after a break takes about a minute, and a free Neon database also pauses when idle and wakes on the next visit.
 
 ## Configuration
 
@@ -135,7 +135,7 @@ Set these as environment variables.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `DATABASE_URL` | H2 file in `./data` | JDBC URL, for example `jdbc:postgresql://localhost:5432/shelfwise` |
+| `DATABASE_URL` | H2 file in `./data` | JDBC URL, for example `jdbc:postgresql://localhost:5432/shelfwise`, or a connection string as Neon shows it (`postgresql://user:password@host/db?sslmode=require`), which also sets the login |
 | `DATABASE_USERNAME` / `DATABASE_PASSWORD` | `sa` / empty | Database login |
 | `APP_JWT_SECRET` | a dev-only value | Secret for signing sign-in tokens, 32 characters or more. **Always set this in production.** |
 | `APP_JWT_TTL_HOURS` | `12` | How long a sign-in lasts |

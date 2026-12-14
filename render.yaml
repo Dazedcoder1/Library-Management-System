@@ -1,5 +1,7 @@
-# Render Blueprint: the full app (server + PostgreSQL) on Render's free plan.
-# In Render, choose New > Blueprint and pick this repository. It asks you for an admin password.
+# Render Blueprint: the Shelfwise server on Render's free plan, with its data in a Neon database.
+# 1. In Neon, create a project and copy its connection string.
+# 2. In Render, choose New > Blueprint and pick this repository.
+#    Paste the Neon connection string into DATABASE_URL and choose an admin password.
 services:
   - type: web
     name: shelfwise
@@ -8,27 +10,9 @@ services:
     healthCheckPath: /actuator/health
     envVars:
       - key: SPRING_PROFILES_ACTIVE
-        value: render
-      - key: DATABASE_HOST
-        fromDatabase:
-          name: shelfwise-db
-          property: host
-      - key: DATABASE_PORT
-        fromDatabase:
-          name: shelfwise-db
-          property: port
-      - key: DATABASE_NAME
-        fromDatabase:
-          name: shelfwise-db
-          property: database
-      - key: DATABASE_USERNAME
-        fromDatabase:
-          name: shelfwise-db
-          property: user
-      - key: DATABASE_PASSWORD
-        fromDatabase:
-          name: shelfwise-db
-          property: password
+        value: postgres
+      - key: DATABASE_URL
+        sync: false
       - key: APP_JWT_SECRET
         generateValue: true
       - key: APP_ADMIN_EMAIL
@@ -37,9 +21,5 @@ services:
         sync: false
       - key: APP_SEED_DEMO
         value: "true"
-
-databases:
-  - name: shelfwise-db
-    plan: free
-    databaseName: shelfwise
-    user: shelfwise
+      - key: SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE
+        value: "5"
