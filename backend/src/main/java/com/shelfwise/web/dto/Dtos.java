@@ -72,7 +72,16 @@ public final class Dtos {
                              String publisher, Integer pages, String description, List<String> tags, Instant createdAt,
                              List<CopyDto> copies, long holdQueueLength, HoldDto myHold, LoanDto myLoan,
                              ReviewDto myReview, String readUrl, boolean readable, boolean favorite,
-                             Double myProgress) {}
+                             Double myProgress, BookFileDto file) {}
+
+    /** A file staff uploaded for a book, such as a PDF or EPUB. */
+    public record BookFileDto(String name, String type, Long size) {}
+
+    /** A short-lived address that downloads a book's file. */
+    public record FileLink(String url, String name, String type, Long size, Instant expiresAt) {}
+
+    /** Where uploaded files are kept, for the admin portal. */
+    public record StorageStatus(String kind, String location, long bookFiles, long uploadedCovers) {}
 
     public record BookRequest(
             @Size(max = 20, message = "ISBN is too long") String isbn,

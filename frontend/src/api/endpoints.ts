@@ -3,6 +3,8 @@ import type {
   AppNotification,
   AuthResponse,
   BookDetail,
+  FileLink,
+  StorageStatus,
   BookRequest,
   BookSummary,
   Copy,
@@ -77,6 +79,18 @@ export const booksApi = {
     form.append('file', file)
     return request<ImportResult>('/books/import', { method: 'POST', body: form })
   },
+  uploadCover: (id: number, file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return request<BookDetail>(`/books/${id}/cover`, { method: 'POST', body: form })
+  },
+  uploadFile: (id: number, file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return request<BookDetail>(`/books/${id}/file`, { method: 'POST', body: form })
+  },
+  removeFile: (id: number) => request<BookDetail>(`/books/${id}/file`, { method: 'DELETE' }),
+  fileLink: (id: number) => http.get<FileLink>(`/books/${id}/file`),
 }
 
 export interface UserQuery extends Query {
@@ -160,6 +174,7 @@ export const readingApi = {
 
 export const adminApi = {
   overview: () => http.get<AdminOverview>('/admin/overview'),
+  storage: () => http.get<StorageStatus>('/admin/storage'),
   activity: (query: { q?: string; action?: string; page?: number; size?: number }) =>
     http.get<Page<ActivityEntry>>('/admin/activity', query),
   actions: () => http.get<string[]>('/admin/activity/actions'),

@@ -27,6 +27,7 @@ import { useAuth } from '../hooks/auth'
 import { useToast } from '../hooks/toast'
 import { daysUntil, formatDate, formatRelative } from '../lib/format'
 import { BookCover } from '../components/BookCover'
+import { BookFileCard, CoverUploadButton } from '../components/BookFiles'
 import { StarInput, StarRating } from '../components/StarRating'
 import { CopyStatusBadge, HoldStatusBadge } from '../components/StatusBadge'
 import { ConfirmButton } from '../components/ConfirmButton'
@@ -552,6 +553,7 @@ export default function BookDetailPage() {
                   <Pencil className="size-4" /> Edit details
                 </Button>
               </Link>
+              <CoverUploadButton book={b} />
               <ConfirmButton
                 variant="outline"
                 size="sm"
@@ -600,6 +602,7 @@ export default function BookDetailPage() {
 
         <div className="space-y-4">
           <BorrowPanel book={b} />
+          <BookFileCard book={b} />
         </div>
       </div>
 

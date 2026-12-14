@@ -134,6 +134,25 @@ export interface BookDetail extends BookSummary {
   readable: boolean
   favorite: boolean
   myProgress: number | null
+  file?: BookFile | null
+}
+
+export interface BookFile {
+  name: string
+  type: string
+  size: number
+}
+
+export interface FileLink extends BookFile {
+  url: string
+  expiresAt: string
+}
+
+export interface StorageStatus {
+  kind: 'local' | 's3'
+  location: string
+  bookFiles: number
+  uploadedCovers: number
 }
 
 export interface BookRequest {

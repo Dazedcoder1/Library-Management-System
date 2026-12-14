@@ -17,8 +17,8 @@ spring:
     enabled: true
   servlet:
     multipart:
-      max-file-size: 5MB
-      max-request-size: 5MB
+      max-file-size: 50MB
+      max-request-size: 52MB
   jackson:
     serialization:
       write-dates-as-timestamps: false
@@ -58,3 +58,13 @@ app:
   admin-password: ${APP_ADMIN_PASSWORD:admin123}
   # Allowed browser origins for the API when the web app is served from elsewhere (comma separated).
   cors-origins: ${APP_CORS_ORIGINS:http://localhost:5173}
+  # Where uploaded covers and book files go. With S3_BUCKET set they go to S3 (or any S3-compatible
+  # service such as Cloudflare R2, MinIO or Supabase Storage); otherwise to a folder on the server.
+  storage:
+    local-dir: ${APP_FILES_DIR:./data/files}
+    s3-bucket: ${S3_BUCKET:}
+    s3-region: ${S3_REGION:us-east-1}
+    s3-endpoint: ${S3_ENDPOINT:}
+    s3-access-key-id: ${S3_ACCESS_KEY_ID:}
+    s3-secret-access-key: ${S3_SECRET_ACCESS_KEY:}
+    s3-path-style: ${S3_PATH_STYLE:false}

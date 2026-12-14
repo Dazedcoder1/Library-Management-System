@@ -107,7 +107,45 @@ function Overview() {
           )}
         </Card>
       </div>
+      <StorageCard />
     </div>
+  )
+}
+
+function StorageCard() {
+  const q = useQuery({ queryKey: ['admin', 'storage'], queryFn: adminApi.storage })
+  if (!q.data) return q.isLoading ? <Skeleton className="h-28" /> : null
+  const st = q.data
+  const s3 = st.kind === 's3'
+  return (
+    <Card>
+      <CardHeader
+        title="File storage"
+        description={s3 ? 'Covers and book files are kept in an S3 bucket.' : 'Covers and book files are kept in a folder on the server.'}
+        action={<Badge tone={s3 ? 'green' : 'amber'}>{s3 ? 'S3' : 'Server folder'}</Badge>}
+      />
+      <div className="grid gap-4 px-5 pb-5 sm:grid-cols-3">
+        <div className="min-w-0">
+          <p className="text-xs text-slate-500 dark:text-slate-400">{s3 ? 'Bucket' : 'Folder'}</p>
+          <p className="truncate font-mono text-sm text-slate-800 dark:text-slate-100" title={st.location}>
+            {st.location}
+          </p>
+        </div>
+        <div>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Book files</p>
+          <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">{st.bookFiles.toLocaleString()}</p>
+        </div>
+        <div>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Uploaded covers</p>
+          <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">{st.uploadedCovers.toLocaleString()}</p>
+        </div>
+        {!s3 && (
+          <p className="text-xs text-slate-500 sm:col-span-3 dark:text-slate-400">
+            Hosts like Render clear this folder when the app restarts. Set S3_BUCKET and its keys to keep uploads safe.
+          </p>
+        )}
+      </div>
+    </Card>
   )
 }
 

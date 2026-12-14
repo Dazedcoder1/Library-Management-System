@@ -29,6 +29,16 @@ public class Book {
     private String coverUrl;
     @Column(name = "read_url")
     private String readUrl;
+    @Column(name = "cover_key")
+    private String coverKey;
+    @Column(name = "file_key")
+    private String fileKey;
+    @Column(name = "file_name")
+    private String fileName;
+    @Column(name = "file_type")
+    private String fileType;
+    @Column(name = "file_size")
+    private Long fileSize;
     /** Tags stored as a semicolon separated list. */
     private String tags;
     @Column(name = "loan_count", nullable = false)
@@ -74,6 +84,16 @@ public class Book {
     public void setPages(Integer pages) { this.pages = pages; }
     public String getDescription() { return description; }
     public void setDescription(String description) { this.description = description; }
+    public String getCoverKey() { return coverKey; }
+    public void setCoverKey(String coverKey) { this.coverKey = coverKey; }
+    public String getFileKey() { return fileKey; }
+    public void setFileKey(String fileKey) { this.fileKey = fileKey; }
+    public String getFileName() { return fileName; }
+    public void setFileName(String fileName) { this.fileName = fileName; }
+    public String getFileType() { return fileType; }
+    public void setFileType(String fileType) { this.fileType = fileType; }
+    public Long getFileSize() { return fileSize; }
+    public void setFileSize(Long fileSize) { this.fileSize = fileSize; }
     public String getCoverUrl() { return coverUrl; }
     public void setCoverUrl(String coverUrl) { this.coverUrl = coverUrl; }
     public String getReadUrl() { return readUrl; }
