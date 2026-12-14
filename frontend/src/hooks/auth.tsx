@@ -12,6 +12,8 @@ interface AuthState {
   isAdmin: boolean
   login: (email: string, password: string) => Promise<User>
   register: (body: { fullName: string; email: string; password: string; phone?: string }) => Promise<User>
+  /** Creates the first admin account on a new library and signs in. */
+  setup: (body: { fullName: string; email: string; password: string; libraryName?: string }) => Promise<User>
   logout: () => void
   setUser: (user: User) => void
   refresh: () => Promise<void>
@@ -85,6 +87,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isAdmin: user?.role === 'ADMIN',
       login: async (email, password) => accept(await authApi.login(email, password)),
       register: async (body) => accept(await authApi.register(body)),
+      setup: async (body) => accept(await authApi.setup(body)),
       logout,
       setUser,
       refresh,

@@ -4,13 +4,13 @@ Shelfwise runs a small library end to end. It has a searchable catalogue with co
 
 It replaces the original console app, which kept data in plain text files and ran as a menu in the terminal, with a web app backed by a real database.
 
-**Try it:** [live demo](https://dazedcoder1.github.io/Library-Management-System/). The demo runs entirely in your browser with sample data, so changes you make stay on your device. Sign in with one of the [demo accounts](#demo-accounts).
+**Website:** [dazedcoder1.github.io/Library-Management-System](https://dazedcoder1.github.io/Library-Management-System/). Until the server is running (see [Deploy](#deploy)), the website is a demo that runs in your browser with sample data. Once the repository variable `API_URL` points at the server, the same address becomes the real library, with real accounts kept on the server.
 
 ## Features
 
 **For members**
 - A Discover home page with a big search box, genre tiles, and shelves of popular, top-rated, new and per-genre books.
-- About 1,000 public-domain books from Project Gutenberg across 24 genres. Members read them right in the app with **Read now**.
+- About 1,000 public-domain books from Project Gutenberg across 24 genres. Members read the whole book right in the app with **Read now**, with no trip to another site.
 - A reader built for long books: pages you turn with the arrow keys or a swipe, a chapter list, light, sepia and dark pages, serif or sans text in five sizes, and your place saved as you read.
 - **My shelf**: books in progress, books you finished and books you saved, plus a yearly reading goal with a progress ring.
 - **Book of the day**, **Continue reading** and a **Surprise me** button on the Discover page.
@@ -48,7 +48,7 @@ It replaces the original console app, which kept data in plain text files and ra
 - Uploaded covers and book files go to an S3 bucket when one is set (AWS S3, Cloudflare R2, MinIO, Supabase Storage or any S3-compatible store), or to a folder on the server otherwise. Downloads use links that stop working after 15 minutes.
 - Book texts are fetched from Project Gutenberg the first time someone opens a book, then stored compressed in the library's own database, so later reads don't depend on Project Gutenberg.
 - Gentle animations throughout (page transitions, sections that fade in as you scroll, page turns in the reader), switched off for people who ask their device for reduced motion.
-- 45 backend tests and 41 frontend tests, run on every push by GitHub Actions.
+- 46 backend tests and 43 frontend tests, run on every push by GitHub Actions.
 
 ## Tech stack
 
@@ -66,7 +66,7 @@ You need **Java 21** and **Node.js 20 or newer**.
 
 ### Run for development
 
-Start the API. It uses a local H2 database in `backend/data` and fills it with demo data on the first run.
+Start the API. It uses a local H2 database in `backend/data` and fills it with demo data on the first run (set `APP_SEED_DEMO=false` to start a real library instead).
 
 ```bash
 cd backend
@@ -111,15 +111,22 @@ Open http://localhost:8080. The data is kept in a Docker volume.
 | Librarian | librarian@library.local | librarian123 |
 | Member | member@library.local | member123 |
 
-The sign-in page has buttons that fill these in. For a real library, set `APP_SEED_DEMO=false` and change the admin password.
+These exist only in a demo library (`APP_SEED_DEMO=true`, the default for local development), and the sign-in page has buttons that fill them in.
+
+### Setting up a real library
+
+With `APP_SEED_DEMO=false` the library starts with no accounts and no sample data, only the free books, each one an online edition that opens in the reader. The first time anyone opens the website it shows **Set up your library**: enter the library's name, your name, your email and a password (at least 8 characters). That becomes the admin account and you're signed in. The page then closes for good, and you add librarians from the Admin portal while members sign up themselves. To create the admin without the page, set `APP_ADMIN_EMAIL` and `APP_ADMIN_PASSWORD` before the first start.
 
 ## Deploy
 
-### Demo site (GitHub Pages)
+### Website (GitHub Pages)
 
-The `Demo site` workflow builds the web app in demo mode and publishes it to the `gh-pages` branch on every push to `main`. In demo mode a stand-in for the API runs in the browser (`frontend/src/demo/`) over sample data kept in localStorage, so no server is needed. Build it yourself with `npm run build:demo`.
+The `Website` workflow publishes the web app to the `gh-pages` branch on every push to `main`.
 
-The demo has no server to fetch book texts, so the workflow downloads the texts of all the free books with `scripts/catalog/fetch-demo-texts.mjs` and ships them with the site as gzipped files, which the browser unzips when a book is opened. Downloads are cached between runs, so only new books are fetched. In both the demo and the full app, every free book can be read.
+- **Real app:** when the repository variable `API_URL` is set (Settings > Secrets and variables > Actions > Variables), for example to `https://shelfwise.onrender.com`, the workflow builds the real app with `VITE_API_URL` set to it. Everything (accounts, loans, book texts) then lives on that server. The server must allow the website's address in `APP_CORS_ORIGINS`, which `render.yaml` already does for `https://dazedcoder1.github.io`.
+- **Demo:** without `API_URL`, it builds the demo, where a stand-in for the API runs in the browser (`frontend/src/demo/`) over sample data kept in localStorage. The demo has no server to fetch book texts, so the workflow downloads them with `scripts/catalog/fetch-demo-texts.mjs` and ships them with the site as gzipped files. Build it yourself with `npm run build:demo`.
+
+The server also serves the same website at its own address, so the Pages site is optional.
 
 ### Full app (Render and Neon)
 
@@ -127,7 +134,9 @@ The server runs on [Render](https://render.com)'s free plan and keeps its data i
 
 1. In Neon, create a project. On its dashboard, press **Connect** and copy the connection string. Turn off **Connection pooling** first, so the address has no `-pooler` in it; the app updates its tables on start and needs a direct connection for that.
 2. In Render, choose **New > Blueprint** and pick this repository. Render reads `render.yaml`.
-3. Paste the Neon connection string into `DATABASE_URL`, choose an admin password for `APP_ADMIN_PASSWORD`, then apply.
+3. Paste the Neon connection string into `DATABASE_URL`, then apply.
+4. Open the address Render gives the app and fill in **Set up your library** to create the admin account and password.
+5. To have the GitHub Pages website use this server, add the repository variable `API_URL` with that address and run the `Website` workflow.
 
 Render builds the Docker image and gives the app its own address. Render's free disk is wiped whenever the app restarts, so to keep uploaded covers and book files, also fill in the `S3_` settings below with a bucket of your own (for example on AWS, or Cloudflare R2, which has a free tier). The app creates its tables in Neon on the first start. A free Render web service sleeps when nobody uses it, so the first visit after a break takes about a minute, and a free Neon database also pauses when idle and wakes on the next visit.
 
@@ -141,8 +150,9 @@ Set these as environment variables.
 | `DATABASE_USERNAME` / `DATABASE_PASSWORD` | `sa` / empty | Database login |
 | `APP_JWT_SECRET` | a dev-only value | Secret for signing sign-in tokens, 32 characters or more. **Always set this in production.** |
 | `APP_JWT_TTL_HOURS` | `12` | How long a sign-in lasts |
-| `APP_ADMIN_EMAIL` / `APP_ADMIN_PASSWORD` | `admin@library.local` / `admin123` | The first admin, created only when there are no users |
-| `APP_SEED_DEMO` | `true` | Fill an empty database with demo books, members and loans |
+| `APP_ADMIN_EMAIL` / `APP_ADMIN_PASSWORD` | `admin@library.local` / empty | The first admin, created on start only when there are no users and a password is set. Leave the password empty to create the admin on the setup page instead (a demo library uses `admin123`) |
+| `APP_SEED_DEMO` | `true` | Fill an empty database with demo books, members and loans. Set to `false` for a real library |
+| `APP_SEED_FREE_BOOKS` | `true` | In a real library, start an empty catalogue with the free Project Gutenberg books as online editions |
 | `APP_TIME_ZONE` | `Asia/Kolkata` | Time zone for "due today" and the daily charts |
 | `APP_CORS_ORIGINS` | `http://localhost:5173` | Browser origins allowed to call the API when the web app is hosted elsewhere |
 | `PORT` | `8080` | HTTP port |
@@ -166,7 +176,7 @@ cd frontend && npm test        # components, pages and the API client
 
 ## Free book catalogue
 
-`backend/src/main/resources/catalog/gutenberg-books.json` holds about 1,000 public-domain books from [Project Gutenberg](https://www.gutenberg.org), picked by genre and download count from Project Gutenberg's own catalogue. The demo seeder adds them with 1 to 3 copies each, and the demo site uses the same list. To refresh it, run the **Refresh book catalogue** workflow, or follow the steps at the top of `scripts/catalog/fetch-gutenberg.mjs` and then run `node scripts/catalog/add-to-demo-seed.mjs` (Node 20 or later).
+`backend/src/main/resources/catalog/gutenberg-books.json` holds about 1,000 public-domain books from [Project Gutenberg](https://www.gutenberg.org), picked by genre and download count from Project Gutenberg's own catalogue, leaving out books Project Gutenberg has no plain-text edition of so that every one opens in the reader. A real library adds them as online editions with no paper copies; the demo seeder adds them with 1 to 3 copies each, and the demo site uses the same list. To refresh it, run the **Refresh book catalogue** workflow, or follow the steps at the top of `scripts/catalog/fetch-gutenberg.mjs` and then run `node scripts/catalog/add-to-demo-seed.mjs` (Node 20 or later).
 
 ## API
 

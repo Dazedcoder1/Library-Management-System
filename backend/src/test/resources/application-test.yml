@@ -5,6 +5,8 @@ spring:
     password:
 app:
   seed-demo: false
+  seed-free-books: false
+  admin-password: admin123
   jobs-enabled: false
   jwt-secret: test-secret-that-is-long-enough-for-hs256-0123456789
   storage:

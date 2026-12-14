@@ -114,6 +114,6 @@ public class DtoMapper {
     private static BookSummary summary(Book b, long[] counts) {
         return new BookSummary(b.getId(), b.getIsbn(), b.getTitle(), b.getSubtitle(), b.getAuthors(), b.getGenre(),
                 b.getLanguage(), b.getPublishedYear(), b.getCoverUrl(), counts[0], counts[1],
-                Math.round(b.getRatingAvg() * 10) / 10.0, b.getRatingCount());
+                Math.round(b.getRatingAvg() * 10) / 10.0, b.getRatingCount(), ReadingService.gutenbergId(b).isPresent());
     }
 }

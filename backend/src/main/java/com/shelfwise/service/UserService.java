@@ -167,8 +167,23 @@ public class UserService {
     @Transactional
     public void ensureAdmin(AppProperties props) {
         if (users.count() > 0) return;
-        create("Library Admin", props.adminEmail(), null, props.adminPassword(), Role.ADMIN);
+        String password = blankToNull(props.adminPassword());
+        if (password == null && props.seedDemo()) password = DEMO_ADMIN_PASSWORD;
+        if (password == null) {
+            log.info("No admin account yet. Open the site to create one on the setup page.");
+            return;
+        }
+        create("Library Admin", props.adminEmail(), null, password, Role.ADMIN);
         log.info("Created the first admin account: {}", props.adminEmail());
+    }
+
+    /** The demo library's admin password, used only when app.seed-demo is on and no password is set. */
+    public static final String DEMO_ADMIN_PASSWORD = "admin123";
+
+    /** Whether the library still needs its first admin account. */
+    @Transactional(readOnly = true)
+    public boolean needsSetup() {
+        return users.count() == 0;
     }
 
     private static String roleWord(Role role) {

@@ -51,11 +51,14 @@ app:
   jwt-ttl-hours: ${APP_JWT_TTL_HOURS:12}
   # Time zone used for "due today" and the daily charts.
   time-zone: ${APP_TIME_ZONE:Asia/Kolkata}
-  # Seed books, members, loans and reviews for a demo. Turn off for a real library.
+  # Seed sample books, members, loans and reviews for a demo. Turn off for a real library.
   seed-demo: ${APP_SEED_DEMO:true}
-  # First admin account, created only when the database has no users.
+  # A real library (seed-demo off) starts with the bundled free Project Gutenberg books, readable online.
+  seed-free-books: ${APP_SEED_FREE_BOOKS:true}
+  # First admin account, created only when the database has no users. With no password set, a real library
+  # shows a setup page where the first visitor creates the admin account; the demo uses admin123.
   admin-email: ${APP_ADMIN_EMAIL:admin@library.local}
-  admin-password: ${APP_ADMIN_PASSWORD:admin123}
+  admin-password: ${APP_ADMIN_PASSWORD:}
   # Allowed browser origins for the API when the web app is served from elsewhere (comma separated).
   cors-origins: ${APP_CORS_ORIGINS:http://localhost:5173}
   # Where uploaded covers and book files go. With S3_BUCKET set they go to S3 (or any S3-compatible

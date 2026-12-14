@@ -5,6 +5,19 @@ const TOKEN_KEY = 'shelfwise.token'
 /** True in the static demo build, where an in-browser stand-in replaces the server. */
 export const DEMO = import.meta.env.VITE_DEMO === 'true'
 
+/**
+ * Where the server lives when the website is hosted apart from it (for example on GitHub Pages), such as
+ * https://shelfwise.onrender.com. Empty when the server hosts the website itself.
+ */
+export const API_BASE = (import.meta.env.VITE_API_URL ?? '').replace(/\/+$/, '')
+
+/** Turns a server path such as /api/files/covers/x.jpg into an address the browser can load. */
+export function apiUrl(url: string): string
+export function apiUrl(url: string | null | undefined): string | null | undefined
+export function apiUrl(url: string | null | undefined) {
+  return url && !DEMO && url.startsWith('/api/') ? `${API_BASE}${url}` : url
+}
+
 export const tokenStore = {
   get: (): string | null => {
     try {
@@ -75,7 +88,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   try {
     const url = `/api${path}${buildQuery(query)}`
     const init = { method, headers, body: payload }
-    res = DEMO ? await (await import('../demo/server')).demoFetch(url, init) : await fetch(url, init)
+    res = DEMO ? await (await import('../demo/server')).demoFetch(url, init) : await fetch(apiUrl(url), init)
   } catch {
     throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
   }

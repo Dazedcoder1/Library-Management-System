@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Download, FileUp, ImageUp, Trash2 } from 'lucide-react'
+import { apiUrl } from '../api/client'
 import { booksApi } from '../api/endpoints'
 import type { BookDetail } from '../api/types'
 import { useAuth } from '../hooks/auth'
@@ -118,7 +119,7 @@ export function BookFileCard({ book }: { book: BookDetail }) {
     setDownloading(true)
     try {
       const link = await booksApi.fileLink(book.id)
-      window.location.assign(link.url)
+      window.location.assign(apiUrl(link.url))
     } catch (e) {
       toast.error(e)
     } finally {

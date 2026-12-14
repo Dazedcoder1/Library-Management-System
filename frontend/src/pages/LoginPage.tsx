@@ -4,6 +4,7 @@ import { useAuth, isStaffRole } from '../hooks/auth'
 import { errorMessage } from '../api/client'
 import { Button, Field, Input } from '../components/ui'
 import { AuthShell } from './AuthShell'
+import { useSetupStatus } from '../hooks/setup'
 
 const DEMO = [
   { label: 'Admin', email: 'admin@library.local', password: 'admin123' },
@@ -17,6 +18,7 @@ function safeNext(next: string | null): string | null {
 
 export function LoginPage() {
   const { login, user, loading } = useAuth()
+  const { status } = useSetupStatus()
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const [email, setEmail] = useState('')
@@ -81,6 +83,7 @@ export function LoginPage() {
         </Button>
       </form>
 
+      {status?.demoAccounts && (
       <div className="mt-8 rounded-xl border border-dashed border-slate-200 p-4 dark:border-slate-800">
         <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Trying the demo? Fill in an account:</p>
         <div className="mt-2 flex flex-wrap gap-2">
@@ -99,6 +102,7 @@ export function LoginPage() {
           ))}
         </div>
       </div>
+      )}
       <p className="mt-6 text-center text-sm">
         <Link to="/catalogue" className="text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200">
           Browse the catalogue without signing in →

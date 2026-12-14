@@ -76,7 +76,22 @@ public class DataSeeder implements ApplicationRunner {
             tx.executeWithoutResult(status -> seedDemo());
             log.info("Seeded the demo library. Sign in as admin@library.local / admin123, "
                     + "librarian@library.local / librarian123 or member@library.local / member123.");
+        } else if (!props.seedDemo() && props.seedFreeBooks() && books.count() == 0) {
+            tx.executeWithoutResult(status -> seedFreeBooks());
         }
+    }
+
+    /**
+     * Starts a real library with the bundled free Project Gutenberg books as online editions: no paper copies,
+     * no sample members or loans. Every one of them opens in the reader.
+     */
+    private void seedFreeBooks() {
+        List<GutenbergCatalogue.Entry> entries = GutenbergCatalogue.load();
+        for (GutenbergCatalogue.Entry e : entries) {
+            bookService.create(new BookRequest(null, e.title(), e.subtitle(), e.authors(), "Project Gutenberg", null,
+                    e.genre(), "English", null, e.description(), e.coverUrl(), e.tags(), 0, null, e.readUrl()), null);
+        }
+        if (!entries.isEmpty()) log.info("Added {} free books to read online.", entries.size());
     }
 
     private record SeedBook(String isbn, String title, String authors, String genre, int year, String publisher,

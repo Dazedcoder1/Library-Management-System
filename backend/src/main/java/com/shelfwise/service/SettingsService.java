@@ -24,6 +24,13 @@ public class SettingsService {
                 .orElseThrow(() -> new IllegalStateException("library_settings row is missing"));
     }
 
+    @Transactional
+    public void rename(String libraryName) {
+        LibrarySettings s = current();
+        s.setLibraryName(libraryName);
+        repo.save(s);
+    }
+
     @Transactional(readOnly = true)
     public SettingsDto get() {
         return toDto(current());

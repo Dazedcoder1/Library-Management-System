@@ -12,6 +12,8 @@ Roles: `ADMIN`, `LIBRARIAN`, `MEMBER`. "Staff" means ADMIN or LIBRARIAN.
 
 | Method | Path | Who | Body / notes |
 |---|---|---|---|
+| GET | `/auth/setup` | public | → `{needsSetup, demoAccounts}`. `needsSetup` is true while the library has no accounts |
+| POST | `/auth/setup` | public | `{fullName, email, password (8+), libraryName?}` → `AuthResponse`. Creates the first ADMIN and signs in; 409 once any account exists |
 | POST | `/auth/register` | public | `{fullName, email, password, phone?}` → `AuthResponse` (creates a MEMBER) |
 | POST | `/auth/login` | public | `{email, password}` → `AuthResponse` |
 | GET | `/auth/me` | any | → `User` |

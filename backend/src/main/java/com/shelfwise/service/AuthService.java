@@ -43,6 +43,20 @@ public class AuthService {
         return respond(u);
     }
 
+    /** Creates the first admin account, and names the library, on a library that has no accounts yet. */
+    @Transactional
+    public AuthResponse setup(SetupRequest req) {
+        if (!userService.needsSetup()) {
+            throw ApiException.conflict("This library is already set up. Sign in instead.");
+        }
+        User u = userService.create(req.fullName(), req.email(), null, req.password(), Role.ADMIN);
+        if (req.libraryName() != null && !req.libraryName().isBlank()) {
+            settings.rename(req.libraryName().trim());
+        }
+        activity.record(u, "LIBRARY_SET_UP", "set up the library");
+        return respond(u);
+    }
+
     @Transactional(readOnly = true)
     public AuthResponse login(LoginRequest req) {
         User u = users.findByEmailIgnoreCase(req.email().trim())

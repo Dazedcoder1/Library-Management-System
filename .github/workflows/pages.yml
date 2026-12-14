@@ -1,7 +1,9 @@
-name: Demo site
+name: Website
 
-# Builds the browser-only demo (sample data, no server) and publishes it to the gh-pages branch,
-# which GitHub Pages serves. Runs on every push to main.
+# Publishes the website to the gh-pages branch, which GitHub Pages serves. Runs on every push to main.
+# With the repository variable API_URL set to the server's address (for example https://shelfwise.onrender.com),
+# it builds the real app, which signs people in and keeps everything on that server.
+# Without it, it builds the browser-only demo (sample data, no server).
 on:
   push:
     branches: [main]
@@ -29,9 +31,15 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
+      - name: Build the real app
+        if: vars.API_URL != ''
+        env:
+          VITE_API_URL: ${{ vars.API_URL }}
+        run: npm run build -- --base=/${{ github.event.repository.name }}/
       # The demo has no server, so the texts of its free books are shipped as gzipped files.
       - name: Restore book texts
         id: texts
+        if: vars.API_URL == ''
         uses: actions/cache/restore@v4
         with:
           path: frontend/demo-texts
@@ -41,16 +49,20 @@ jobs:
             demo-texts-
       - name: Download book texts from Project Gutenberg
         id: download
+        if: vars.API_URL == ''
         run: node ../scripts/catalog/fetch-demo-texts.mjs src/demo/seed.json demo-texts all
       # Saved as soon as anything new arrives, even when a newer push cancels this run, so the next run carries on.
       - name: Save book texts
-        if: always() && steps.download.outputs.changed == 'true'
+        if: always() && vars.API_URL == '' && steps.download.outputs.changed == 'true'
         uses: actions/cache/save@v4
         with:
           path: frontend/demo-texts
           key: demo-texts-gz-${{ github.run_id }}
-      - run: npm run build:demo -- --base=/${{ github.event.repository.name }}/
-      - run: mkdir -p dist/texts && cp demo-texts/*.txt.gz demo-texts/index.json dist/texts/
+      - name: Build the demo
+        if: vars.API_URL == ''
+        run: |
+          npm run build:demo -- --base=/${{ github.event.repository.name }}/
+          mkdir -p dist/texts && cp demo-texts/*.txt.gz demo-texts/index.json dist/texts/
       # GitHub Pages serves 404.html for unknown paths, which lets links like /books/5 open the app.
       - run: cp dist/index.html dist/404.html && touch dist/.nojekyll
       - name: Publish to gh-pages
@@ -62,5 +74,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -q -m "Publish demo site from ${GITHUB_SHA}"
+          git commit -q -m "Publish website from ${GITHUB_SHA}"
           git push -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages

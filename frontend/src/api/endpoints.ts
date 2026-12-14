@@ -30,6 +30,7 @@ import type {
   BulkResult,
   Reading,
   ReadingStats,
+  SetupStatus,
   TextStoreStatus,
   UserStatus,
 } from './types'
@@ -38,6 +39,9 @@ export const authApi = {
   login: (email: string, password: string) => http.post<AuthResponse>('/auth/login', { email, password }),
   register: (body: { fullName: string; email: string; password: string; phone?: string }) =>
     http.post<AuthResponse>('/auth/register', body),
+  setupStatus: () => http.get<SetupStatus>('/auth/setup'),
+  setup: (body: { fullName: string; email: string; password: string; libraryName?: string }) =>
+    http.post<AuthResponse>('/auth/setup', body),
   me: () => http.get<User>('/auth/me'),
   updateMe: (body: { fullName: string; phone?: string | null }) => http.put<User>('/auth/me', body),
   changePassword: (body: { currentPassword: string; newPassword: string }) =>

@@ -1,8 +1,10 @@
 package com.shelfwise.web;
 
+import com.shelfwise.config.AppProperties;
 import com.shelfwise.security.CurrentUser;
 import com.shelfwise.service.AuthService;
 import com.shelfwise.service.DtoMapper;
+import com.shelfwise.service.UserService;
 import com.shelfwise.web.dto.Dtos.*;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -15,8 +17,14 @@ public class AuthController {
     private final AuthService auth;
     private final CurrentUser current;
     private final DtoMapper mapper;
+    private final UserService users;
+    private final AppProperties props;
+    private final Object setupLock = new Object();
 
-    public AuthController(AuthService auth, CurrentUser current, DtoMapper mapper) {
+    public AuthController(AuthService auth, CurrentUser current, DtoMapper mapper, UserService users,
+                          AppProperties props) {
+        this.users = users;
+        this.props = props;
         this.auth = auth;
         this.current = current;
         this.mapper = mapper;
@@ -26,6 +34,19 @@ public class AuthController {
     @ResponseStatus(HttpStatus.CREATED)
     public AuthResponse register(@Valid @RequestBody RegisterRequest req) {
         return auth.register(req);
+    }
+
+    @GetMapping("/setup")
+    public SetupStatus setupStatus() {
+        return new SetupStatus(users.needsSetup(), props.seedDemo());
+    }
+
+    @PostMapping("/setup")
+    public AuthResponse setup(@Valid @RequestBody SetupRequest req) {
+        // One setup at a time, so two visitors can't both become the first admin.
+        synchronized (setupLock) {
+            return auth.setup(req);
+        }
     }
 
     @PostMapping("/login")
