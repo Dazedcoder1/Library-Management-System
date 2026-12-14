@@ -1,0 +1,45 @@
+# Render Blueprint: the full app (server + PostgreSQL) on Render's free plan.
+# In Render, choose New > Blueprint and pick this repository. It asks you for an admin password.
+services:
+  - type: web
+    name: shelfwise
+    runtime: docker
+    plan: free
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: SPRING_PROFILES_ACTIVE
+        value: render
+      - key: DATABASE_HOST
+        fromDatabase:
+          name: shelfwise-db
+          property: host
+      - key: DATABASE_PORT
+        fromDatabase:
+          name: shelfwise-db
+          property: port
+      - key: DATABASE_NAME
+        fromDatabase:
+          name: shelfwise-db
+          property: database
+      - key: DATABASE_USERNAME
+        fromDatabase:
+          name: shelfwise-db
+          property: user
+      - key: DATABASE_PASSWORD
+        fromDatabase:
+          name: shelfwise-db
+          property: password
+      - key: APP_JWT_SECRET
+        generateValue: true
+      - key: APP_ADMIN_EMAIL
+        value: admin@library.local
+      - key: APP_ADMIN_PASSWORD
+        sync: false
+      - key: APP_SEED_DEMO
+        value: "true"
+
+databases:
+  - name: shelfwise-db
+    plan: free
+    databaseName: shelfwise
+    user: shelfwise
