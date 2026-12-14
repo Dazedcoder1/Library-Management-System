@@ -4,6 +4,8 @@ Shelfwise runs a small library end to end. It has a searchable catalogue with co
 
 It replaces the original console app, which kept data in plain text files and ran as a menu in the terminal, with a web app backed by a real database.
 
+**Try it:** [live demo](https://dazedcoder1.github.io/Library-Management-System/). The demo runs entirely in your browser with sample data, so changes you make stay on your device. Sign in with one of the [demo accounts](#demo-accounts).
+
 ## Features
 
 **For members**
@@ -32,7 +34,7 @@ It replaces the original console app, which kept data in plain text files and ra
 - Background jobs send due-soon and overdue reminders and expire holds that weren't collected in time.
 - Token-based sign-in, hashed passwords, and role checks on every endpoint. CSV exports are guarded against spreadsheet formula injection.
 - Interactive API docs at `/swagger-ui.html`.
-- 29 backend tests and 24 frontend tests, run on every push by GitHub Actions.
+- 29 backend tests and 28 frontend tests, run on every push by GitHub Actions.
 
 ## Tech stack
 
@@ -97,6 +99,22 @@ Open http://localhost:8080. The data is kept in a Docker volume.
 
 The sign-in page has buttons that fill these in. For a real library, set `APP_SEED_DEMO=false` and change the admin password.
 
+## Deploy
+
+### Demo site (GitHub Pages)
+
+The `Demo site` workflow builds the web app in demo mode and publishes it to the `gh-pages` branch on every push to `main`. In demo mode a stand-in for the API runs in the browser (`frontend/src/demo/`) over sample data kept in localStorage, so no server is needed. Build it yourself with `npm run build:demo`.
+
+### Full app (Render)
+
+`render.yaml` sets up the server and a PostgreSQL database on [Render](https://render.com)'s free plan:
+
+1. Sign in to Render and choose **New > Blueprint**.
+2. Pick this repository. Render reads `render.yaml`.
+3. Enter an admin password when it asks for `APP_ADMIN_PASSWORD`, then apply.
+
+Render builds the Docker image and gives the app its own address. A free Render database is deleted after 30 days unless you upgrade it, and a free web service sleeps when nobody uses it, so the first visit after a break takes about a minute.
+
 ## Configuration
 
 Set these as environment variables.
@@ -145,8 +163,9 @@ frontend/                React web app
   src/api/               typed API client
   src/components/        layout, command palette, shared UI
   src/pages/             one file per screen
+  src/demo/              in-browser API used by the demo site
 docs/API.md              REST API reference
-Dockerfile, docker-compose.yml
+Dockerfile, docker-compose.yml, render.yaml
 ```
 
 ## What changed from version 1
