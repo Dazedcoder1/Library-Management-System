@@ -82,6 +82,11 @@ public class DataSeeder implements ApplicationRunner {
     private record SeedBook(String isbn, String title, String authors, String genre, int year, String publisher,
                             int pages, String language, String tags, String description) {}
 
+    /** Sample books that are in the public domain, with their free Project Gutenberg editions. */
+    private static final Map<String, String> FREE_EDITIONS = Map.of(
+            "Pride and Prejudice", "https://www.gutenberg.org/ebooks/1342",
+            "The Great Gatsby", "https://www.gutenberg.org/ebooks/64317");
+
     private static final List<SeedBook> CATALOGUE = List.of(
             new SeedBook("9780441172719", "Dune", "Frank Herbert", "Science Fiction", 1965, "Ace", 896, "English", "classic;space;politics", "A young heir is thrown into the deadly politics of the desert planet Arrakis, the only source of the most valuable substance in the universe."),
             new SeedBook("9780593135204", "Project Hail Mary", "Andy Weir", "Science Fiction", 2021, "Ballantine Books", 496, "English", "space;science;humour", "A lone astronaut wakes up with no memory and a mission to save Earth from a dimming sun."),
@@ -142,7 +147,7 @@ public class DataSeeder implements ApplicationRunner {
             String cover = s.isbn() == null ? null : "https://covers.openlibrary.org/b/isbn/" + s.isbn() + "-L.jpg?default=false";
             BookRequest req = new BookRequest(s.isbn(), s.title(), null, s.authors(), s.publisher(), s.year(), s.genre(),
                     s.language(), s.pages(), s.description(), cover, Arrays.asList(s.tags().split(";")),
-                    1 + rnd.nextInt(3), shelves[rnd.nextInt(shelves.length)] + "-" + (1 + rnd.nextInt(9)), null);
+                    1 + rnd.nextInt(3), shelves[rnd.nextInt(shelves.length)] + "-" + (1 + rnd.nextInt(9)), FREE_EDITIONS.get(s.title()));
             Book b = bookService.create(req, null);
             Instant added = now.minus(Duration.ofDays(40 + rnd.nextInt(200)));
             b.setCreatedAt(added);

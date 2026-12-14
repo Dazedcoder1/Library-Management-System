@@ -99,6 +99,8 @@ function sampleReading(users: UserE[], books: BookE[], now: number) {
   return { progress, favorites }
 }
 
+const seedReadUrl = new Map((seed.books as BookE[]).filter((b) => b.readUrl).map((b) => [b.id, b.readUrl!]))
+
 function db(): State {
   if (state) return state
   try {
@@ -110,6 +112,10 @@ function db(): State {
   if (!state) state = freshState()
   state.progress ??= []
   state.favorites ??= []
+  // Saved demos from before a book got its free text pick up the link from the sample data.
+  for (const b of state.books) {
+    if (!b.readUrl) b.readUrl = seedReadUrl.get(b.id) ?? b.readUrl
+  }
   return state
 }
 
@@ -1289,7 +1295,7 @@ function gutenbergId(b: BookE): number | null {
 }
 
 /**
- * The demo site ships the texts of its most popular free books as static files (texts/{id}.txt), listed in
+ * The demo site ships the texts of its free books as gzipped static files (texts/{id}.txt.gz), listed in
  * texts/index.json. When that list can't be read (local development, tests), every free book counts as readable
  * and a missing text gets a friendly message.
  */
@@ -1313,6 +1319,29 @@ function readable(b: BookE) {
   return gid != null && (shipped == null || shipped.has(gid))
 }
 
+/** Reads a shipped text: the gzipped file first, then a plain .txt (used in local development). */
+async function loadText(gid: number): Promise<string | null> {
+  for (const name of [`${gid}.txt.gz`, `${gid}.txt`]) {
+    try {
+      const res = await fetch(`${import.meta.env.BASE_URL}texts/${name}`)
+      if (!res.ok) continue
+      return await decodeText(new Uint8Array(await res.arrayBuffer()))
+    } catch {
+      /* try the next name */
+    }
+  }
+  return null
+}
+
+/** Unzips gzip bytes (some hosts unzip them on the way, so plain text is accepted too). */
+export async function decodeText(bytes: Uint8Array): Promise<string> {
+  if (bytes[0] === 0x1f && bytes[1] === 0x8b) {
+    const stream = new Response(bytes as BodyInit).body!.pipeThrough(new DecompressionStream('gzip'))
+    return await new Response(stream).text()
+  }
+  return new TextDecoder().decode(bytes)
+}
+
 const textCache = new Map<number, { text: string; chapters: { title: string; offset: number }[] }>()
 
 on('GET', '/books/:id/text', async (_ctx, id) => {
@@ -1322,15 +1351,9 @@ on('GET', '/books/:id/text', async (_ctx, id) => {
   if (gid == null) throw notFound('A free text for this book')
   let entry = textCache.get(gid)
   if (!entry) {
-    let raw: string | null = null
-    try {
-      const res = await fetch(`${import.meta.env.BASE_URL}texts/${gid}.txt`)
-      if (res.ok) raw = await res.text()
-    } catch {
-      raw = null
-    }
+    const raw = await loadText(gid)
     if (raw == null || raw.trimStart().startsWith('<')) {
-      throw new HttpError(404, "This demo only includes the most popular books' texts. You can read this one free on Project Gutenberg.")
+      throw new HttpError(404, "This book's text couldn't be loaded right now. You can read it free on Project Gutenberg.")
     }
     const text = textBody(raw)
     entry = { text, chapters: textChapters(text) }
@@ -1537,7 +1560,7 @@ on('GET', '/admin/texts', (ctx) => {
 })
 on('POST', '/admin/texts', (ctx) => {
   requireAdmin(ctx)
-  throw badRequest('The demo site comes with the texts of its most popular books. Storing more texts needs the full app with its server.')
+  throw badRequest('The demo site already comes with the texts of all its free books. Storing texts in a database needs the full app with its server.')
 })
 on('POST', '/admin/gutenberg', (ctx) => {
   requireAdmin(ctx)
