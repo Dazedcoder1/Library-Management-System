@@ -7,14 +7,14 @@
  */
 import seed from './seed.json'
 
-const STORE_KEY = 'shelfwise.demo.v1'
+const STORE_KEY = 'shelfwise.demo.v2'
 const DAY = 86_400_000
 const ZONE = 'Asia/Kolkata'
 
 type Role = 'ADMIN' | 'LIBRARIAN' | 'MEMBER'
 
 interface UserE { id: number; email: string; fullName: string; phone: string | null; role: Role; cardNumber: string; status: 'ACTIVE' | 'SUSPENDED'; createdAt: number }
-interface BookE { id: number; isbn: string | null; title: string; subtitle: string | null; authors: string; publisher: string | null; publishedYear: number | null; genre: string | null; language: string | null; pages: number | null; description: string | null; coverUrl: string | null; tags: string | null; loanCount: number; ratingAvg: number; ratingCount: number; createdAt: number; updatedAt: number }
+interface BookE { id: number; isbn: string | null; title: string; subtitle: string | null; authors: string; publisher: string | null; publishedYear: number | null; genre: string | null; language: string | null; pages: number | null; description: string | null; coverUrl: string | null; readUrl?: string | null; tags: string | null; loanCount: number; ratingAvg: number; ratingCount: number; createdAt: number; updatedAt: number }
 interface CopyE { id: number; bookId: number; barcode: string; status: string; shelfLocation: string | null; acquiredAt: number }
 interface LoanE { id: number; copyId: number; memberId: number; checkedOutAt: number; dueAt: number; returnedAt: number | null; renewals: number; status: 'ACTIVE' | 'RETURNED' | 'LOST'; dueSoonNotified: boolean; overdueNotified: boolean }
 interface HoldE { id: number; bookId: number; memberId: number; copyId: number | null; status: string; placedAt: number; readyAt: number | null; expiresAt: number | null }
@@ -341,6 +341,7 @@ function bookDetail(b: BookE, viewer: UserE | null) {
   const myReview = viewer ? s.reviews.find((r) => r.bookId === b.id && r.memberId === viewer.id) : undefined
   return {
     ...bookSummary(b), publisher: b.publisher, pages: b.pages, description: b.description, tags: tagList(b),
+    readUrl: b.readUrl ?? null,
     createdAt: iso(b.createdAt),
     copies: s.copies.filter((c) => c.bookId === b.id).sort((a, c) => a.id - c.id).map(copyDto),
     holdQueueLength: s.holds.filter((h) => h.bookId === b.id && h.status === 'WAITING').length,
@@ -465,6 +466,8 @@ function applyBook(b: BookE, body: Record<string, unknown>) {
   const errors: Record<string, string> = {}
   if (!blankToNull(body.title)) errors.title = 'Enter a title'
   if (!blankToNull(body.authors)) errors.authors = 'Enter at least one author'
+  const readUrl = blankToNull(body.readUrl)
+  if (readUrl && !/^https?:\/\//i.test(readUrl)) errors.readUrl = 'Enter a web address that starts with http:// or https://'
   invalid(errors)
   const isbn = normalizeIsbn(body.isbn)
   if (isbn && db().books.some((o) => o.id !== b.id && o.isbn === isbn)) throw conflict('A book with this ISBN is already in the catalogue.')
@@ -480,6 +483,7 @@ function applyBook(b: BookE, body: Record<string, unknown>) {
   b.pages = num(body.pages)
   b.description = blankToNull(body.description)
   b.coverUrl = blankToNull(body.coverUrl)
+  b.readUrl = blankToNull(body.readUrl)
   const tags = Array.isArray(body.tags) ? body.tags.map((t) => String(t).trim()).filter(Boolean) : []
   b.tags = tags.length ? tags.join(';') : null
   b.updatedAt = Date.now()
@@ -499,7 +503,7 @@ function addCopies(book: BookE, count: number, shelf: string | null) {
 
 // ---------------------------------------------------------------- CSV
 
-const CSV_HEADER = ['isbn', 'title', 'subtitle', 'authors', 'publisher', 'publishedYear', 'genre', 'language', 'pages', 'description', 'coverUrl', 'tags', 'copies']
+const CSV_HEADER = ['isbn', 'title', 'subtitle', 'authors', 'publisher', 'publishedYear', 'genre', 'language', 'pages', 'description', 'coverUrl', 'tags', 'copies', 'readUrl']
 
 function quote(v: unknown) {
   if (v === null || v === undefined) return ''
@@ -534,7 +538,7 @@ function exportCsv() {
   const lines = [CSV_HEADER.join(',')]
   for (const b of [...db().books].sort((a, c) => a.title.localeCompare(c.title))) {
     const s = bookSummary(b)
-    lines.push([b.isbn, b.title, b.subtitle, b.authors, b.publisher, b.publishedYear, b.genre, b.language, b.pages, b.description, b.coverUrl, b.tags, s.totalCopies].map(quote).join(','))
+    lines.push([b.isbn, b.title, b.subtitle, b.authors, b.publisher, b.publishedYear, b.genre, b.language, b.pages, b.description, b.coverUrl, b.tags, s.totalCopies, b.readUrl].map(quote).join(','))
   }
   return '﻿' + lines.join('\r\n') + '\r\n'
 }
@@ -559,7 +563,7 @@ function importCsv(text: string, actor: UserE) {
       applyBook(b, {
         isbn, title: get('title'), subtitle: get('subtitle'), authors: get('authors'), publisher: get('publisher'),
         publishedYear: get('publishedYear') || null, genre: get('genre'), language: get('language'), pages: get('pages') || null,
-        description: get('description'), coverUrl: get('coverUrl'), tags: get('tags').split(';'),
+        description: get('description'), coverUrl: get('coverUrl'), tags: get('tags').split(';'), readUrl: get('readUrl'),
       })
       s.books.push(b)
       addCopies(b, Math.max(0, Math.min(50, Number(get('copies') || 1) || 0)), null)

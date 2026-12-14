@@ -130,6 +130,7 @@ export interface BookDetail extends BookSummary {
   myHold: Hold | null
   myLoan: Loan | null
   myReview: Review | null
+  readUrl: string | null
 }
 
 export interface BookRequest {
@@ -147,6 +148,7 @@ export interface BookRequest {
   tags?: string[]
   copies?: number
   shelfLocation?: string | null
+  readUrl?: string | null
 }
 
 export type FineReason = 'OVERDUE' | 'LOST' | 'DAMAGE' | 'OTHER'

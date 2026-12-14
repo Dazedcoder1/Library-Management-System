@@ -1,5 +1,6 @@
 package com.shelfwise;
 
+import com.shelfwise.config.GutenbergCatalogue;
 import com.shelfwise.repository.BookRepository;
 import com.shelfwise.repository.LoanRepository;
 import com.shelfwise.service.DashboardService;
@@ -21,7 +22,7 @@ class DemoSeedTest {
 
     @Test
     void demoLibraryIsSeeded() {
-        assertThat(books.count()).isGreaterThan(30);
+        assertThat(books.count()).isGreaterThan(30 + GutenbergCatalogue.load().size());
         assertThat(loans.count()).isGreaterThan(70);
         var d = dashboard.build();
         assertThat(d.totals().overdueLoans()).isEqualTo(2);

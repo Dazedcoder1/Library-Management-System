@@ -22,6 +22,7 @@ interface FormState {
   pages: string
   description: string
   coverUrl: string
+  readUrl: string
   tags: string
   copies: string
   shelfLocation: string
@@ -39,6 +40,7 @@ const EMPTY: FormState = {
   pages: '',
   description: '',
   coverUrl: '',
+  readUrl: '',
   tags: '',
   copies: '1',
   shelfLocation: '',
@@ -78,6 +80,7 @@ export default function BookEditorPage() {
       pages: b.pages?.toString() ?? '',
       description: b.description ?? '',
       coverUrl: b.coverUrl ?? '',
+      readUrl: b.readUrl ?? '',
       tags: b.tags.join(', '),
       copies: '0',
       shelfLocation: '',
@@ -141,6 +144,7 @@ export default function BookEditorPage() {
       pages: toNumber(form.pages),
       description: form.description.trim() || null,
       coverUrl: form.coverUrl.trim() || null,
+      readUrl: form.readUrl.trim() || null,
       tags: form.tags
         .split(',')
         .map((t) => t.trim())
@@ -253,6 +257,9 @@ export default function BookEditorPage() {
           </Field>
           <Field label="Cover image URL" error={errors.coverUrl}>
             {(fid) => <Input id={fid} type="url" value={form.coverUrl} onChange={set('coverUrl')} placeholder="https://…" />}
+          </Field>
+          <Field label="Read online link" hint="Optional. A free edition members can open, such as one on Project Gutenberg" error={errors.readUrl}>
+            {(fid) => <Input id={fid} type="url" value={form.readUrl} onChange={set('readUrl')} placeholder="https://www.gutenberg.org/ebooks/…" />}
           </Field>
 
           {!editing && (

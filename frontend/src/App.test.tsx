@@ -84,7 +84,7 @@ describe('App', () => {
     expect(screen.getAllByRole('link', { name: /Circulation/ }).length).toBeGreaterThan(0)
   })
 
-  it('sends members from the home page to the catalogue and hides staff navigation', async () => {
+  it('sends members from the home page to Discover and hides staff navigation', async () => {
     tokenStore.set('t')
     mockApi({
       '/api/auth/me': memberUser,
@@ -94,7 +94,8 @@ describe('App', () => {
       '/api/notifications/unread-count': { count: 0 },
     })
     renderAt('/')
-    expect(await screen.findByRole('heading', { name: 'Catalogue' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Find your next great read' })).toBeInTheDocument()
+    expect(screen.getAllByRole('link', { name: /Catalogue/ }).length).toBeGreaterThan(0)
     expect(screen.queryByRole('link', { name: 'Circulation' })).not.toBeInTheDocument()
     expect(screen.getAllByRole('link', { name: /account/i }).length).toBeGreaterThan(0)
   })
@@ -125,6 +126,7 @@ describe('App', () => {
       myHold: null,
       myLoan: null,
       myReview: null,
+      readUrl: 'https://www.gutenberg.org/ebooks/10007',
     }
     mockApi({
       '/api/auth/me': memberUser,
@@ -139,5 +141,6 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: /Place a hold/ })).toBeInTheDocument()
     expect(screen.getByText('All copies on loan')).toBeInTheDocument()
     expect(screen.getByText('#classic')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Read free online/ })).toHaveAttribute('href', 'https://www.gutenberg.org/ebooks/10007')
   })
 })

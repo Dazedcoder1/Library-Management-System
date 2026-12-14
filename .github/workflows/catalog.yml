@@ -1,0 +1,31 @@
+name: Refresh book catalogue
+
+# Rebuilds the Project Gutenberg catalogue file, adds it to the demo site's sample data,
+# and commits both to the branch it ran on.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['catalog/**']
+    paths: ['scripts/catalog/**']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/catalog/fetch-gutenberg.mjs 1000
+      - run: node scripts/catalog/add-to-demo-seed.mjs
+      - name: Commit the catalogue
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add backend/src/main/resources/catalog/gutenberg-books.json frontend/src/demo/seed.json
+          git diff --cached --quiet || git commit -m "Refresh the Project Gutenberg catalogue"
+          git push

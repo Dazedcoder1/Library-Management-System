@@ -49,7 +49,7 @@ Every error returns `{ status, error, message, fieldErrors?: { [field]: message 
 | PATCH | `/copies/{id}` | staff | `{ status?, shelfLocation? }` → `Copy` (status may be AVAILABLE, DAMAGED, LOST, WITHDRAWN; not while on loan) |
 | DELETE | `/copies/{id}` | staff | 409 if on loan |
 | GET | `/books/export` | staff | CSV download (`text/csv`) |
-| POST | `/books/import` | staff | multipart `file` (CSV with header `isbn,title,subtitle,authors,publisher,publishedYear,genre,language,pages,description,coverUrl,tags,copies`) → `{ imported, skipped, errors: string[] }` |
+| POST | `/books/import` | staff | multipart `file` (CSV with header `isbn,title,subtitle,authors,publisher,publishedYear,genre,language,pages,description,coverUrl,tags,copies,readUrl`) → `{ imported, skipped, errors: string[] }` |
 | GET | `/books/{id}/reviews` | public | → `Review[]` newest first |
 | POST | `/books/{id}/reviews` | member | `{ rating: 1..5, comment? }` creates or updates own review → `Review` |
 | DELETE | `/reviews/{id}` | owner or staff | 204 |
@@ -62,7 +62,7 @@ Every error returns `{ status, error, message, fieldErrors?: { [field]: message 
 
 `BookDetail` = `BookSummary` + :
 ```
-{ publisher, pages, description, tags: string[], createdAt,
+{ publisher, pages, description, tags: string[], readUrl (free online edition, or null), createdAt,
   copies: Copy[], holdQueueLength,
   myHold: Hold | null, myLoan: Loan | null, myReview: Review | null }
 ```
@@ -70,7 +70,7 @@ Every error returns `{ status, error, message, fieldErrors?: { [field]: message 
 `BookRequest`:
 ```
 { isbn?, title (required), subtitle?, authors (required, comma separated), publisher?, publishedYear?,
-  genre?, language?, pages?, description?, coverUrl?, tags?: string[], copies?: number (initial copies on create, default 1),
+  genre?, language?, pages?, description?, coverUrl?, readUrl? (http or https only), tags?: string[], copies?: number (initial copies on create, default 1),
   shelfLocation? }
 ```
 

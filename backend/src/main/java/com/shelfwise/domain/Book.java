@@ -27,6 +27,8 @@ public class Book {
     private String description;
     @Column(name = "cover_url")
     private String coverUrl;
+    @Column(name = "read_url")
+    private String readUrl;
     /** Tags stored as a semicolon separated list. */
     private String tags;
     @Column(name = "loan_count", nullable = false)
@@ -74,6 +76,8 @@ public class Book {
     public void setDescription(String description) { this.description = description; }
     public String getCoverUrl() { return coverUrl; }
     public void setCoverUrl(String coverUrl) { this.coverUrl = coverUrl; }
+    public String getReadUrl() { return readUrl; }
+    public void setReadUrl(String readUrl) { this.readUrl = readUrl; }
     public String getTags() { return tags; }
     public int getLoanCount() { return loanCount; }
     public void setLoanCount(int loanCount) { this.loanCount = loanCount; }
