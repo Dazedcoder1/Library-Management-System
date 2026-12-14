@@ -1,0 +1,192 @@
+# Shelfwise REST API
+
+Base path: `/api`. JSON everywhere. Dates are ISO‑8601 strings (`Instant`, e.g. `2026-12-14T10:00:00Z`; `LocalDate` as `2026-12-14`). Money is a JSON number in the library's currency (see settings).
+
+Interactive docs are served at `/swagger-ui.html` when the backend runs.
+
+## Auth
+
+JWT bearer tokens. Send `Authorization: Bearer <token>`.
+
+Roles: `ADMIN`, `LIBRARIAN`, `MEMBER`. "Staff" means ADMIN or LIBRARIAN.
+
+| Method | Path | Who | Body / notes |
+|---|---|---|---|
+| POST | `/auth/register` | public | `{fullName, email, password, phone?}` → `AuthResponse` (creates a MEMBER) |
+| POST | `/auth/login` | public | `{email, password}` → `AuthResponse` |
+| GET | `/auth/me` | any | → `User` |
+| PUT | `/auth/me` | any | `{fullName, phone?}` → `User` |
+| POST | `/auth/me/password` | any | `{currentPassword, newPassword}` → 204 |
+
+`AuthResponse`: `{ token: string, expiresAt: Instant, user: User }`
+
+`User`:
+```
+{ id, email, fullName, phone, role, cardNumber, status: "ACTIVE"|"SUSPENDED", createdAt,
+  activeLoans: number, overdueLoans: number, outstandingFines: number }
+```
+
+## Errors
+
+Every error returns `{ status, error, message, fieldErrors?: { [field]: message } }` with the matching HTTP code (400 validation, 401, 403, 404, 409 business rule).
+
+## Pagination
+
+`?page=0&size=20` (page is 0‑based). Paged responses: `{ content: T[], page, size, totalElements, totalPages }`.
+
+## Catalogue (books)
+
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| GET | `/books` | public | query: `q` (title/author/isbn/tags), `genre`, `language`, `available` (true = has an available copy), `yearFrom`, `yearTo`, `sort` = `title` \| `newest` \| `popular` \| `rating` \| `recent` (recently added, default), `page`, `size` → `Page<BookSummary>` |
+| GET | `/books/genres` | public | → `[{ genre, count }]` |
+| GET | `/books/{id}` | public | → `BookDetail` (the `my*` fields are filled only when signed in) |
+| GET | `/books/{id}/similar` | public | → `BookSummary[]` (up to 6, same genre or author) |
+| POST | `/books` | staff | `BookRequest` → `BookDetail` |
+| PUT | `/books/{id}` | staff | `BookRequest` (copies ignored) → `BookDetail` |
+| DELETE | `/books/{id}` | staff | 409 if any copy is on loan |
+| POST | `/books/{id}/copies` | staff | `{ count: 1..50, shelfLocation? }` → `Copy[]` |
+| PATCH | `/copies/{id}` | staff | `{ status?, shelfLocation? }` → `Copy` (status may be AVAILABLE, DAMAGED, LOST, WITHDRAWN; not while on loan) |
+| DELETE | `/copies/{id}` | staff | 409 if on loan |
+| GET | `/books/export` | staff | CSV download (`text/csv`) |
+| POST | `/books/import` | staff | multipart `file` (CSV with header `isbn,title,subtitle,authors,publisher,publishedYear,genre,language,pages,description,coverUrl,tags,copies`) → `{ imported, skipped, errors: string[] }` |
+| GET | `/books/{id}/reviews` | public | → `Review[]` newest first |
+| POST | `/books/{id}/reviews` | member | `{ rating: 1..5, comment? }` creates or updates own review → `Review` |
+| DELETE | `/reviews/{id}` | owner or staff | 204 |
+
+`BookSummary`:
+```
+{ id, isbn, title, subtitle, authors, genre, language, publishedYear, coverUrl,
+  totalCopies, availableCopies, averageRating (0 when none), ratingCount }
+```
+
+`BookDetail` = `BookSummary` + :
+```
+{ publisher, pages, description, tags: string[], createdAt,
+  copies: Copy[], holdQueueLength,
+  myHold: Hold | null, myLoan: Loan | null, myReview: Review | null }
+```
+
+`BookRequest`:
+```
+{ isbn?, title (required), subtitle?, authors (required, comma separated), publisher?, publishedYear?,
+  genre?, language?, pages?, description?, coverUrl?, tags?: string[], copies?: number (initial copies on create, default 1),
+  shelfLocation? }
+```
+
+`Copy`: `{ id, barcode, status: "AVAILABLE"|"ON_LOAN"|"ON_HOLD_SHELF"|"DAMAGED"|"LOST"|"WITHDRAWN", shelfLocation, acquiredAt, dueAt? (when on loan) }`
+
+`Review`: `{ id, bookId, rating, comment, memberName, createdAt, mine: boolean }`
+
+## Users / members (staff)
+
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| GET | `/users` | staff | `q` (name/email/card), `role`, `status`, `page`, `size` → `Page<User>` |
+| GET | `/users/{id}` | staff | → `User` |
+| GET | `/users/by-card/{cardNumber}` | staff | → `User` |
+| POST | `/users` | staff | `{ fullName, email, phone?, password, role? }` → `User`. Only ADMIN may set a role other than MEMBER. |
+| PUT | `/users/{id}` | staff | `{ fullName, phone?, status, role? }` → `User`. Role changes are ADMIN only. |
+| DELETE | `/users/{id}` | ADMIN | 409 if active loans or unpaid fines |
+
+## Circulation (loans)
+
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| GET | `/loans` | staff | `status` = `ACTIVE` \| `OVERDUE` \| `RETURNED` \| `LOST` \| `ALL` (default ACTIVE), `memberId`, `q` (title/member/barcode), `page`, `size` → `Page<Loan>` |
+| POST | `/loans/checkout` | staff | `{ memberId? , cardNumber?, barcode }` → `Loan`. Checking out a copy that sits on the hold shelf for this member fulfils the hold. |
+| POST | `/loans/{id}/renew` | staff or the borrower | → `Loan` (409 when max renewals reached, overdue, or someone is waiting) |
+| POST | `/loans/{id}/return` | staff | → `ReturnResult` |
+| POST | `/loans/return` | staff | `{ barcode }` → `ReturnResult` |
+| POST | `/loans/{id}/lost` | staff | marks the copy lost and charges the lost item fee → `Loan` |
+
+`Loan`:
+```
+{ id, bookId, bookTitle, bookAuthors, coverUrl, copyId, barcode,
+  memberId, memberName, memberCard,
+  checkedOutAt, dueAt, returnedAt, renewals, maxRenewals,
+  status: "ACTIVE"|"RETURNED"|"LOST", overdue: boolean, daysOverdue, accruedFine, canRenew: boolean }
+```
+
+`ReturnResult`: `{ loan: Loan, fine: Fine | null, holdReadyFor: { holdId, memberName } | null }`
+
+## Holds
+
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| GET | `/holds` | staff | `status` = `WAITING` \| `READY` \| `ALL` (default ALL active = WAITING+READY), `memberId`, `page`, `size` → `Page<Hold>` |
+| POST | `/holds` | member (self) or staff (`memberId`) | `{ bookId, memberId? }` → `Hold`. If a copy is free it goes straight to READY and that copy is put on the hold shelf. |
+| DELETE | `/holds/{id}` | owner or staff | cancels → 204 |
+| POST | `/holds/{id}/checkout` | staff | lends the reserved copy to the hold's member → `Loan` |
+
+`Hold`:
+```
+{ id, bookId, bookTitle, bookAuthors, coverUrl, memberId, memberName, memberCard,
+  status: "WAITING"|"READY"|"FULFILLED"|"CANCELLED"|"EXPIRED",
+  placedAt, readyAt, expiresAt, position (1-based queue position while WAITING, else 0), copyBarcode }
+```
+
+## Fines
+
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| GET | `/fines` | staff | `status` = `UNPAID` \| `PAID` \| `WAIVED` \| `ALL` (default UNPAID), `memberId`, `page`, `size` → `Page<Fine>` |
+| POST | `/fines` | staff | `{ memberId, amount, reason: "OVERDUE"|"LOST"|"DAMAGE"|"OTHER", note? }` → `Fine` |
+| POST | `/fines/{id}/pay` | staff | records a payment → `Fine` |
+| POST | `/fines/{id}/waive` | staff | `{ note? }` → `Fine` |
+
+`Fine`: `{ id, memberId, memberName, loanId, bookTitle, amount, reason, status, note, createdAt, resolvedAt }`
+
+## My account (signed-in user)
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/me/summary` | `{ activeLoans, overdueLoans, holdsReady, holdsWaiting, outstandingFines, dueSoon }` |
+| GET | `/me/loans` | `status` = `ACTIVE` (default) \| `HISTORY` → `Loan[]` |
+| GET | `/me/holds` | active holds → `Hold[]` |
+| GET | `/me/fines` | all own fines → `Fine[]` |
+
+## Notifications
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/notifications` | newest 50 → `Notification[]` |
+| GET | `/notifications/unread-count` | `{ count }` |
+| POST | `/notifications/{id}/read` | 204 |
+| POST | `/notifications/read-all` | 204 |
+
+`Notification`: `{ id, type: "DUE_SOON"|"OVERDUE"|"HOLD_READY"|"HOLD_EXPIRED"|"FINE"|"INFO", title, message, link, read, createdAt }`
+
+## Dashboard (staff)
+
+`GET /dashboard` →
+```
+{ totals: { titles, copies, availableCopies, members, activeLoans, overdueLoans, dueToday,
+            holdsWaiting, holdsReady, outstandingFines },
+  loansByDay: [{ date: "2026-12-01", checkouts, returns }]   // last 30 days, oldest first
+  popularBooks: [{ bookId, title, authors, coverUrl, loans }] // top 5 by loans, last 90 days
+  genreBreakdown: [{ genre, count }],                         // titles per genre
+  recentActivity: [{ id, actorName, action, details, createdAt }] } // newest 15
+```
+
+## Settings
+
+| Method | Path | Who |
+|---|---|---|
+| GET | `/settings` | public |
+| PUT | `/settings` | ADMIN |
+
+`Settings`:
+```
+{ libraryName, currency (ISO code, e.g. "INR"), loanDays, renewalDays, maxRenewals, maxActiveLoans,
+  finePerDay, maxFinePerLoan, lostItemFee, holdPickupDays, fineBlockThreshold }
+```
+A member whose unpaid fines reach `fineBlockThreshold` can't borrow, renew or place holds until they pay.
+
+## Demo accounts (seeded when `app.seed-demo=true`, the default for local runs)
+
+| Role | Email | Password |
+|---|---|---|
+| Admin | `admin@library.local` | `admin123` |
+| Librarian | `librarian@library.local` | `librarian123` |
+| Member | `member@library.local` | `member123` |

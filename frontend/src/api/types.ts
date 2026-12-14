@@ -1,0 +1,233 @@
+// Types mirror docs/API.md. Keep them in sync with the backend contract.
+
+export type Role = 'ADMIN' | 'LIBRARIAN' | 'MEMBER'
+export type UserStatus = 'ACTIVE' | 'SUSPENDED'
+
+export interface User {
+  id: number
+  email: string
+  fullName: string
+  phone: string | null
+  role: Role
+  cardNumber: string
+  status: UserStatus
+  createdAt: string
+  activeLoans: number
+  overdueLoans: number
+  outstandingFines: number
+}
+
+export interface AuthResponse {
+  token: string
+  expiresAt: string
+  user: User
+}
+
+export interface ApiErrorBody {
+  status: number
+  error: string
+  message: string
+  fieldErrors?: Record<string, string>
+}
+
+export interface Page<T> {
+  content: T[]
+  page: number
+  size: number
+  totalElements: number
+  totalPages: number
+}
+
+export type CopyStatus = 'AVAILABLE' | 'ON_LOAN' | 'ON_HOLD_SHELF' | 'DAMAGED' | 'LOST' | 'WITHDRAWN'
+
+export interface Copy {
+  id: number
+  barcode: string
+  status: CopyStatus
+  shelfLocation: string | null
+  acquiredAt: string
+  dueAt?: string | null
+}
+
+export interface BookSummary {
+  id: number
+  isbn: string | null
+  title: string
+  subtitle: string | null
+  authors: string
+  genre: string | null
+  language: string | null
+  publishedYear: number | null
+  coverUrl: string | null
+  totalCopies: number
+  availableCopies: number
+  averageRating: number
+  ratingCount: number
+}
+
+export interface Review {
+  id: number
+  bookId: number
+  rating: number
+  comment: string | null
+  memberName: string
+  createdAt: string
+  mine: boolean
+}
+
+export type LoanStatus = 'ACTIVE' | 'RETURNED' | 'LOST'
+
+export interface Loan {
+  id: number
+  bookId: number
+  bookTitle: string
+  bookAuthors: string
+  coverUrl: string | null
+  copyId: number
+  barcode: string
+  memberId: number
+  memberName: string
+  memberCard: string
+  checkedOutAt: string
+  dueAt: string
+  returnedAt: string | null
+  renewals: number
+  maxRenewals: number
+  status: LoanStatus
+  overdue: boolean
+  daysOverdue: number
+  accruedFine: number
+  canRenew: boolean
+}
+
+export type HoldStatus = 'WAITING' | 'READY' | 'FULFILLED' | 'CANCELLED' | 'EXPIRED'
+
+export interface Hold {
+  id: number
+  bookId: number
+  bookTitle: string
+  bookAuthors: string
+  coverUrl: string | null
+  memberId: number
+  memberName: string
+  memberCard: string
+  status: HoldStatus
+  placedAt: string
+  readyAt: string | null
+  expiresAt: string | null
+  position: number
+  copyBarcode: string | null
+}
+
+export interface BookDetail extends BookSummary {
+  publisher: string | null
+  pages: number | null
+  description: string | null
+  tags: string[]
+  createdAt: string
+  copies: Copy[]
+  holdQueueLength: number
+  myHold: Hold | null
+  myLoan: Loan | null
+  myReview: Review | null
+}
+
+export interface BookRequest {
+  isbn?: string | null
+  title: string
+  subtitle?: string | null
+  authors: string
+  publisher?: string | null
+  publishedYear?: number | null
+  genre?: string | null
+  language?: string | null
+  pages?: number | null
+  description?: string | null
+  coverUrl?: string | null
+  tags?: string[]
+  copies?: number
+  shelfLocation?: string | null
+}
+
+export type FineReason = 'OVERDUE' | 'LOST' | 'DAMAGE' | 'OTHER'
+export type FineStatus = 'UNPAID' | 'PAID' | 'WAIVED'
+
+export interface Fine {
+  id: number
+  memberId: number
+  memberName: string
+  loanId: number | null
+  bookTitle: string | null
+  amount: number
+  reason: FineReason
+  status: FineStatus
+  note: string | null
+  createdAt: string
+  resolvedAt: string | null
+}
+
+export interface ReturnResult {
+  loan: Loan
+  fine: Fine | null
+  holdReadyFor: { holdId: number; memberName: string } | null
+}
+
+export interface MeSummary {
+  activeLoans: number
+  overdueLoans: number
+  holdsReady: number
+  holdsWaiting: number
+  outstandingFines: number
+  dueSoon: number
+}
+
+export type NotificationType = 'DUE_SOON' | 'OVERDUE' | 'HOLD_READY' | 'HOLD_EXPIRED' | 'FINE' | 'INFO'
+
+export interface AppNotification {
+  id: number
+  type: NotificationType
+  title: string
+  message: string
+  link: string | null
+  read: boolean
+  createdAt: string
+}
+
+export interface Dashboard {
+  totals: {
+    titles: number
+    copies: number
+    availableCopies: number
+    members: number
+    activeLoans: number
+    overdueLoans: number
+    dueToday: number
+    holdsWaiting: number
+    holdsReady: number
+    outstandingFines: number
+  }
+  loansByDay: { date: string; checkouts: number; returns: number }[]
+  popularBooks: { bookId: number; title: string; authors: string; coverUrl: string | null; loans: number }[]
+  genreBreakdown: { genre: string; count: number }[]
+  recentActivity: { id: number; actorName: string; action: string; details: string; createdAt: string }[]
+}
+
+export interface Settings {
+  libraryName: string
+  currency: string
+  loanDays: number
+  renewalDays: number
+  maxRenewals: number
+  maxActiveLoans: number
+  finePerDay: number
+  maxFinePerLoan: number
+  lostItemFee: number
+  holdPickupDays: number
+  fineBlockThreshold: number
+}
+
+export interface ImportResult {
+  imported: number
+  skipped: number
+  errors: string[]
+}
