@@ -1,0 +1,37 @@
+import {
+  ArrowLeftRight,
+  BellRing,
+  BookMarked,
+  LayoutDashboard,
+  Library,
+  Receipt,
+  Settings,
+  UserRound,
+  Users,
+  type LucideIcon,
+} from 'lucide-react'
+
+export interface NavItem {
+  to: string
+  label: string
+  icon: LucideIcon
+  /** Staff only (ADMIN or LIBRARIAN). */
+  staff?: boolean
+  admin?: boolean
+  /** Signed-in users only. */
+  auth?: boolean
+  /** Shown in the phone's bottom bar. */
+  mobile?: boolean
+}
+
+export const navItems: NavItem[] = [
+  { to: '/', label: 'Dashboard', icon: LayoutDashboard, staff: true, mobile: true },
+  { to: '/catalogue', label: 'Catalogue', icon: Library, mobile: true },
+  { to: '/circulation', label: 'Circulation', icon: ArrowLeftRight, staff: true, mobile: true },
+  { to: '/holds', label: 'Holds', icon: BookMarked, staff: true },
+  { to: '/members', label: 'Members', icon: Users, staff: true, mobile: true },
+  { to: '/fines', label: 'Fines', icon: Receipt, staff: true },
+  { to: '/account', label: 'My account', icon: UserRound, auth: true, mobile: true },
+  { to: '/notifications', label: 'Notifications', icon: BellRing, auth: true },
+  { to: '/settings', label: 'Settings', icon: Settings, admin: true },
+]
