@@ -14,13 +14,17 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node scripts/catalog/fetch-gutenberg.mjs 1000
+      - name: Download Project Gutenberg's catalogue
+        run: |
+          curl -fsSL --retry 5 --retry-delay 30 -o rdf.tar.bz2 https://www.gutenberg.org/cache/epub/feeds/rdf-files.tar.bz2
+          mkdir rdf && tar -xjf rdf.tar.bz2 -C rdf && rm rdf.tar.bz2
+      - run: node scripts/catalog/fetch-gutenberg.mjs 1000 rdf
       - run: node scripts/catalog/add-to-demo-seed.mjs
       - name: Commit the catalogue
         run: |

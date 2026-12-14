@@ -1,18 +1,21 @@
 // Builds backend/src/main/resources/catalog/gutenberg-books.json: about 1000 public-domain English books
-// from Project Gutenberg, spread across the library's genres. Metadata comes from the Gutendex API
-// (https://gutendex.com), which mirrors Project Gutenberg's catalogue and sorts by popularity.
+// from Project Gutenberg, spread across the library's genres and picked by download count.
 //
-//   node scripts/catalog/fetch-gutenberg.mjs [target=1000]
+// Metadata comes from Project Gutenberg's own catalogue in RDF form
+// (https://www.gutenberg.org/cache/epub/feeds/rdf-files.tar.bz2). Download and unpack it first:
 //
-// No dependencies; needs Node 20+ for fetch.
-import { writeFile, mkdir } from 'node:fs/promises'
-import { dirname, resolve } from 'node:path'
+//   curl -fsSLo rdf.tar.bz2 https://www.gutenberg.org/cache/epub/feeds/rdf-files.tar.bz2
+//   mkdir rdf && tar -xjf rdf.tar.bz2 -C rdf
+//   node scripts/catalog/fetch-gutenberg.mjs 1000 rdf
+//
+// No dependencies; needs Node 20+.
+import { readFile, readdir, writeFile, mkdir } from 'node:fs/promises'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const TARGET = Number(process.argv[2] ?? 1000)
-const API = 'https://gutendex.com/books/'
+const RDF_DIR = process.argv[3] ?? 'rdf'
 const OUT = resolve(dirname(fileURLToPath(import.meta.url)), '../../backend/src/main/resources/catalog/gutenberg-books.json')
-
 // Genre, its share of the catalogue, and Gutendex topic searches (they match subjects and bookshelves).
 // Specific genres come first, so a book lands in the most specific genre that claims it.
 const GENRES = [
@@ -42,21 +45,54 @@ const GENRES = [
   ['Fiction', 60, ['fiction', 'novels', 'short stories']],
 ]
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-async function getJson(url, tries = 6) {
-  for (let i = 1; ; i++) {
-    try {
-      const res = await fetch(url, {
-        signal: AbortSignal.timeout(90_000),
-        headers: { 'User-Agent': 'shelfwise-catalog-builder' },
-      })
-      if (!res.ok) throw new Error(`HTTP ${res.status}`)
-      return await res.json()
-    } catch (e) {
-      if (i >= tries) throw new Error(`${url}: ${e.message}`)
-      await sleep(3000 * i)
-    }
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
+const decode = (s) =>
+  s.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, e) =>
+    e[0] === '#' ? String.fromCodePoint(e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : Number(e.slice(1))) : (ENTITIES[e] ?? m),
+  )
+const first = (xml, re) => {
+  const m = xml.match(re)
+  return m ? decode(m[1]).trim() : null
+}
+const all = (xml, re) => [...xml.matchAll(re)].map((m) => decode(m[1]).trim())
+
+/** Reads one pgNNN.rdf file into the fields we need, or null when it is not a usable book. */
+function parseRdf(xml) {
+  const id = Number(first(xml, /<pgterms:ebook rdf:about="ebooks\/(\d+)"/))
+  if (!id) return null
+  const type = first(xml, /<dcterms:type>[\s\S]*?<rdf:value>([^<]*)<\/rdf:value>/)
+  if (type && type !== 'Text') return null
+  const rights = first(xml, /<dcterms:rights>([^<]*)<\/dcterms:rights>/) ?? ''
+  if (/copyright/i.test(rights) && !/public domain/i.test(rights)) return null
+  const languages = all(xml, /<dcterms:language>[\s\S]*?<rdf:value[^>]*>([^<]*)<\/rdf:value>/g)
+  if (!languages.includes('en')) return null
+  const title = first(xml, /<dcterms:title>([\s\S]*?)<\/dcterms:title>/)
+  if (!title) return null
+  const creators = [...xml.matchAll(/<dcterms:creator>([\s\S]*?)<\/dcterms:creator>/g)]
+    .map((m) => first(m[1], /<pgterms:name>([^<]*)<\/pgterms:name>/))
+    .filter(Boolean)
+  const subjects = [...xml.matchAll(/<dcterms:subject>([\s\S]*?)<\/dcterms:subject>/g)]
+    .filter((m) => m[1].includes('/LCSH'))
+    .map((m) => first(m[1], /<rdf:value>([^<]*)<\/rdf:value>/))
+    .filter(Boolean)
+  const bookshelves = [...xml.matchAll(/<pgterms:bookshelf>([\s\S]*?)<\/pgterms:bookshelf>/g)]
+    .map((m) => first(m[1], /<rdf:value>([^<]*)<\/rdf:value>/))
+    .filter(Boolean)
+    .map((b) => b.replace(/^(Category|Browsing):\s*/i, ''))
+  const summary = first(xml, /<pgterms:marc520>([\s\S]*?)<\/pgterms:marc520>/)
+  const downloads = Number(first(xml, /<pgterms:downloads[^>]*>(\d+)<\/pgterms:downloads>/) ?? 0)
+  const cover = xml.includes(`/cache/epub/${id}/pg${id}.cover.medium.jpg`)
+    ? `https://www.gutenberg.org/cache/epub/${id}/pg${id}.cover.medium.jpg`
+    : null
+  return { id, title, creators, subjects, bookshelves, summary, downloads, cover }
+}
+
+async function* rdfFiles(dir) {
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name)
+    if (entry.isDirectory()) yield* rdfFiles(path)
+    else if (entry.name.endsWith('.rdf')) yield path
   }
 }
 
@@ -72,8 +108,8 @@ function toBook(r, genre) {
   const [main, ...rest] = r.title.split(/[\r\n]+|: | ; /)
   const title = clean(main).slice(0, 250)
   const sub = rest.length ? clean(rest.join(': ')).slice(0, 250) : null
-  const authors = (r.authors.length ? r.authors.map((a) => person(a.name)) : ['Anonymous']).join(', ').slice(0, 490)
-  let summary = clean((r.summaries?.[0] ?? '').replace(/\(This is an automatically generated summary\.\)/i, ''))
+  const authors = (r.creators.length ? r.creators.map(person) : ['Anonymous']).join(', ').slice(0, 490)
+  let summary = clean((r.summary ?? '').replace(/\(This is an automatically generated summary\.\)/i, ''))
   if (summary.length > 900) {
     const cut = summary.lastIndexOf('. ', 900)
     summary = cut > 200 ? summary.slice(0, cut + 1) : summary.slice(0, 900)
@@ -85,7 +121,6 @@ function toBook(r, genre) {
         .filter((s) => s && s.length <= 40),
     ),
   ].slice(0, 4)
-  const cover = r.formats?.['image/jpeg'] ?? null
   return {
     gutenbergId: r.id,
     title,
@@ -94,24 +129,38 @@ function toBook(r, genre) {
     genre,
     tags,
     description: summary || null,
-    coverUrl: cover && cover.startsWith('https://www.gutenberg.org/') ? cover : null,
-    downloads: r.download_count ?? 0,
+    coverUrl: r.cover,
+    downloads: r.downloads,
   }
 }
 
-async function collect(genre, topics, want) {
+// Leaves out index volumes, duplicate editions and books almost nobody reads.
+const SKIP_TITLE = /\b(index of|complete works|the works of|project gutenberg|widger|bibliography|catalog(ue)? of)\b/i
+const key = (r) => `${r.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').slice(0, 6).join(' ')}|${r.creators[0] ?? ''}`
+
+const NONFICTION = new Set(['Biography', 'Philosophy', 'Self-Help', 'Business', 'Programming', 'Technology', 'Science', 'History'])
+
+const records = []
+const seen = new Map()
+for await (const file of rdfFiles(RDF_DIR)) {
+  const r = parseRdf(await readFile(file, 'utf8'))
+  if (!r || r.downloads < 50 || SKIP_TITLE.test(r.title)) continue
+  const k = key(r)
+  const other = seen.get(k)
+  if (other && other.downloads >= r.downloads) continue
+  seen.set(k, r)
+}
+records.push(...seen.values())
+records.sort((a, b) => b.downloads - a.downloads)
+console.log(`Read ${records.length} usable English books from ${RDF_DIR}`)
+
+function collect(genre, topics, want) {
   const list = []
-  for (const topic of topics) {
-    let url = `${API}?languages=en&copyright=false&topic=${encodeURIComponent(topic)}`
-    for (let page = 0; url && page < 8 && list.length < want; page++) {
-      const data = await getJson(url)
-      for (const r of data.results) {
-        if (r.media_type !== 'Text' || r.copyright || !r.languages.includes('en')) continue
-        if (list.some((b) => b.gutenbergId === r.id)) continue
-        list.push(toBook(r, genre))
-      }
-      url = data.next
-    }
+  for (const r of records) {
+    const text = [...r.subjects, ...r.bookshelves].join(' | ').toLowerCase().replace(/[-_]+/g, ' ')
+    if (!topics.some((t) => text.includes(t))) continue
+    if (NONFICTION.has(genre) && /\bfiction\b|\bnovels?\b|stories/.test(text)) continue
+    list.push(toBook(r, genre))
     if (list.length >= want) break
   }
   return list
@@ -123,7 +172,7 @@ const scale = TARGET / GENRES.reduce((n, g) => n + g[1], 0)
 
 for (const [genre, share, topics] of GENRES) {
   const want = Math.round(share * scale)
-  const candidates = await collect(genre, topics, want * 3)
+  const candidates = collect(genre, topics, want * 3)
   pool.set(genre, candidates)
   let taken = 0
   for (const b of candidates) {

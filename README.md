@@ -146,7 +146,7 @@ cd frontend && npm test        # components, pages and the API client
 
 ## Free book catalogue
 
-`backend/src/main/resources/catalog/gutenberg-books.json` holds about 1,000 public-domain books from [Project Gutenberg](https://www.gutenberg.org), picked by genre through the [Gutendex](https://gutendex.com) API. The demo seeder adds them with 1 to 3 copies each, and the demo site uses the same list. To refresh it, run the **Refresh book catalogue** workflow, or run `node scripts/catalog/fetch-gutenberg.mjs 1000` and then `node scripts/catalog/add-to-demo-seed.mjs` (Node 20 or later).
+`backend/src/main/resources/catalog/gutenberg-books.json` holds about 1,000 public-domain books from [Project Gutenberg](https://www.gutenberg.org), picked by genre and download count from Project Gutenberg's own catalogue. The demo seeder adds them with 1 to 3 copies each, and the demo site uses the same list. To refresh it, run the **Refresh book catalogue** workflow, or follow the steps at the top of `scripts/catalog/fetch-gutenberg.mjs` and then run `node scripts/catalog/add-to-demo-seed.mjs` (Node 20 or later).
 
 ## API
 
