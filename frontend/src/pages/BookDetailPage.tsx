@@ -1,3 +1,4 @@
+import { SaveOfflineButton } from '../components/OfflineBits'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -751,6 +752,7 @@ function ReadBar({ book }: { book: BookDetail }) {
           <Heart className={cn('size-4 transition', favorite && 'fill-rose-500 text-rose-500', pop && 'animate-heart-pop')} />
           {favorite ? 'Saved' : 'Save'}
         </Button>
+        {book.readable && <SaveOfflineButton bookId={book.id} />}
         {book.readable && external && (
           <a href={external} target="_blank" rel="noopener noreferrer" className="text-xs text-slate-500 hover:underline dark:text-slate-400">
             Public domain edition from Project Gutenberg

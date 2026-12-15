@@ -1,3 +1,4 @@
+import { InstallButton } from '../components/OfflineBits'
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
@@ -162,6 +163,7 @@ export function LandingPage() {
             ))}
           </nav>
           <div className="ml-auto flex items-center gap-2">
+            <InstallButton />
             <ThemeToggle />
             <Link
               to="/login"

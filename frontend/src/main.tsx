@@ -4,7 +4,11 @@ import { BrowserRouter } from 'react-router-dom'
 import { AppProviders } from './AppProviders'
 import { App } from './App'
 import { DemoBanner } from './components/DemoBanner'
+import { OfflineBar } from './components/OfflineBits'
+import { registerServiceWorker } from './lib/offline'
 import './index.css'
+
+registerServiceWorker()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -12,6 +16,7 @@ createRoot(document.getElementById('root')!).render(
       <AppProviders>
         <DemoBanner />
         <App />
+        <OfflineBar />
       </AppProviders>
     </BrowserRouter>
   </StrictMode>,
