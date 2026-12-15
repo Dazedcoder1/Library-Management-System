@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { BookCheck, BookOpenText, Flame, Heart, Target, Trash2 } from 'lucide-react'
-import { readingApi } from '../api/endpoints'
-import type { Reading } from '../api/types'
+import { BookCheck, BookOpenText, Flame, Heart, Highlighter, Target, Trash2 } from 'lucide-react'
+import { highlightsApi, readingApi } from '../api/endpoints'
+import type { Highlight, Reading } from '../api/types'
 import { useToast } from '../hooks/toast'
 import { formatDate, formatRelative } from '../lib/format'
 import { BookCover } from '../components/BookCover'
@@ -162,7 +162,38 @@ function ReadingRow({ r, onRemove }: { r: Reading; onRemove: () => void }) {
   )
 }
 
-type Tab = 'reading' | 'finished' | 'saved'
+/** Every passage the member marked, newest first, grouped by book, each opening the reader at its place. */
+function HighlightsList({ items }: { items: Highlight[] }) {
+  const books = new Map<number, Highlight[]>()
+  for (const h of items) books.set(h.bookId, [...(books.get(h.bookId) ?? []), h])
+  return (
+    <div className="divide-y divide-slate-100 dark:divide-slate-800">
+      {[...books.values()].map((list) => (
+        <section key={list[0].bookId} className="p-5">
+          <Link to={`/books/${list[0].bookId}`} className="text-sm font-semibold text-slate-900 hover:underline dark:text-white">
+            {list[0].title}
+          </Link>
+          <p className="text-xs text-slate-500">{list[0].authors}</p>
+          <ul className="mt-3 space-y-3">
+            {list.map((h) => (
+              <li key={h.id}>
+                <Link
+                  to={`/books/${h.bookId}/read?at=${h.startBlock}`}
+                  className={`hl hl-${h.color} block rounded-md px-3 py-2 font-serif text-[15px] leading-relaxed text-slate-800 transition hover:brightness-95 dark:text-slate-100`}
+                >
+                  “{h.quote}”
+                </Link>
+                {h.note && <p className="mt-1 pl-3 text-sm text-slate-600 dark:text-slate-400">{h.note}</p>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  )
+}
+
+type Tab = 'reading' | 'finished' | 'saved' | 'highlights'
 
 export default function ShelfPage() {
   const toast = useToast()
@@ -170,6 +201,7 @@ export default function ShelfPage() {
   const [tab, setTab] = useState<Tab>('reading')
   const reading = useQuery({ queryKey: ['my-reading'], queryFn: readingApi.mine })
   const favorites = useQuery({ queryKey: ['my-favorites'], queryFn: readingApi.favorites })
+  const marks = useQuery({ queryKey: ['highlights', 'all'], queryFn: () => highlightsApi.all(), enabled: tab === 'highlights' })
   const rows = reading.data ?? []
   const inProgress = rows.filter((r) => !r.finishedAt)
   const finished = rows.filter((r) => r.finishedAt)
@@ -209,11 +241,24 @@ export default function ShelfPage() {
             { value: 'reading', label: 'Reading', count: inProgress.length },
             { value: 'finished', label: 'Finished', count: finished.length },
             { value: 'saved', label: 'Saved', count: favorites.data?.length ?? 0 },
+            { value: 'highlights', label: 'Highlights', count: marks.data?.length },
           ]}
         />
       </div>
       <Card className="mt-4">
-        {tab === 'saved' ? (
+        {tab === 'highlights' ? (
+          marks.isLoading ? (
+            <Skeleton className="m-4 h-40" />
+          ) : marks.data?.length ? (
+            <HighlightsList items={marks.data} />
+          ) : (
+            <EmptyState
+              icon={<Highlighter className="size-5" />}
+              title="No highlights yet"
+              description="Select any words while reading to highlight them or add a note."
+            />
+          )
+        ) : tab === 'saved' ? (
           favorites.isLoading ? (
             <Skeleton className="m-4 h-40" />
           ) : favorites.data?.length ? (

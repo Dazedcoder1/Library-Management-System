@@ -218,6 +218,19 @@
   font-style: italic;
   color: var(--muted);
 }
+/* Highlights: marked lines, in a colour that works on light and dark pages. */
+.book mark.hl {
+  color: inherit;
+  border-radius: 2px;
+  cursor: pointer;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.hl-yellow { background: rgb(250 204 21 / 0.38); }
+.hl-green { background: rgb(74 222 128 / 0.34); }
+.hl-blue { background: rgb(96 165 250 / 0.34); }
+.hl-pink { background: rgb(244 114 182 / 0.32); }
+
 /* Listen mode: the paragraph being read aloud. */
 .book [data-speaking] {
   background: color-mix(in srgb, var(--accent) 12%, transparent);

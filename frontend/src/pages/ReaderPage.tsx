@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlignJustify, AlignLeft, ArrowLeft, ChevronLeft, ChevronRight, Headphones, List, Minus, Pause, Play, Plus, Type, X } from 'lucide-react'
-import { readingApi } from '../api/endpoints'
+import { AlignJustify, AlignLeft, ArrowLeft, ChevronLeft, ChevronRight, Headphones, Highlighter, List, Minus, Pause, Play, Plus, Type, X } from 'lucide-react'
+import { highlightsApi, readingApi } from '../api/endpoints'
+import type { Highlight, HighlightColor } from '../api/types'
 import { errorMessage } from '../api/client'
 import { useAuth } from '../hooks/auth'
 import { cn } from '../lib/cn'
@@ -10,6 +11,9 @@ import { chapterLabel, parseBook, sectionAt, sectionHtml, sections as toSections
 import { FONTS, fontById } from '../lib/readerFonts'
 import { RATES, speechChunks, spokenText, voicesFor } from '../lib/speech'
 import { Button, Spinner } from '../components/ui'
+import { HighlightSheet, NotesList, SelectionBar } from '../components/ReaderNotes'
+import { useToast } from '../hooks/toast'
+import { anchorFromSelection, notesText, paintHighlights, quotePicture, shareOrDownload, type Anchor } from '../lib/highlights'
 
 type ReaderTheme = 'white' | 'paper' | 'sepia' | 'dusk' | 'night'
 type Spacing = 'tight' | 'normal' | 'loose'
@@ -158,13 +162,15 @@ export default function ReaderPage() {
   const { user } = useAuth()
   const qc = useQueryClient()
   const [prefs, setPrefs] = useState<Prefs>(loadPrefs)
-  const [panel, setPanel] = useState<'chapters' | 'type' | null>(null)
+  const [panel, setPanel] = useState<'chapters' | 'type' | 'notes' | null>(null)
   const [chrome, setChrome] = useState(true)
   const [size, setSize] = useState(() => (typeof window === 'undefined' ? { w: 1024, h: 768 } : { w: window.innerWidth, h: window.innerHeight }))
   const [fontEpoch, setFontEpoch] = useState(0)
 
   const text = useQuery({ queryKey: ['book-text', bookId], queryFn: () => readingApi.text(bookId), staleTime: Infinity, retry: false })
   const mine = useQuery({ queryKey: ['my-reading'], queryFn: readingApi.mine, enabled: !!user })
+  const marks = useQuery({ queryKey: ['highlights', bookId], queryFn: () => highlightsApi.forBook(bookId), enabled: !!user })
+  const toast = useToast()
 
   useEffect(() => localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)), [prefs])
 
@@ -201,6 +207,7 @@ export default function ReaderPage() {
   const [sec, setSec] = useState(0)
   const [view, setView] = useState(0)
   const [restored, setRestored] = useState(false)
+  const [params] = useSearchParams()
   const [animate, setAnimate] = useState(false)
   /** The first block on screen, so the place survives a new font, size or screen. */
   const offset = useRef(0)
@@ -216,13 +223,15 @@ export default function ReaderPage() {
   useEffect(() => {
     if (restored || !sections.length || (user && mine.isLoading)) return
     const saved = mine.data?.find((r) => r.bookId === bookId)
-    const at = saved && !saved.finishedAt ? saved.position : 0
+    // A link from a highlight (?at=) opens at that passage; otherwise where the reader left off.
+    const linked = Number(params.get('at'))
+    const at = Number.isInteger(linked) && linked > 0 ? linked : saved && !saved.finishedAt ? saved.position : 0
     offset.current = at
     pending.current = { offset: at }
     setSec(sectionAt(sections, at))
     setView(0)
     setRestored(true)
-  }, [restored, sections, user, mine.isLoading, mine.data, bookId])
+  }, [restored, sections, user, mine.isLoading, mine.data, bookId, params])
 
   // Measures the section on screen, then settles which page of it to show.
   useLayoutEffect(() => {
@@ -560,9 +569,90 @@ export default function ReaderPage() {
     }
   }, [listening, text.data, stopListening])
 
+  // Highlights and notes: select words on the page to mark them; tap a mark to add a note.
+  const highlights = useMemo(() => marks.data ?? [], [marks.data])
+  const [picked, setPicked] = useState<{ anchor: Anchor; rect: DOMRect } | null>(null)
+  const [editing, setEditing] = useState<{ id: number; note: boolean } | null>(null)
+  const coarse = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches
+
+  useEffect(() => {
+    const el = pageRef.current
+    if (el) paintHighlights(el, highlights)
+  }, [highlights, sec, layoutKey, restored])
+
+  useEffect(() => {
+    let timer = 0
+    const onChange = () => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        const el = pageRef.current
+        const sel = window.getSelection()
+        const anchor = el ? anchorFromSelection(el, sel) : null
+        setPicked(anchor && sel ? { anchor, rect: sel.getRangeAt(0).getBoundingClientRect() } : null)
+      }, 200)
+    }
+    document.addEventListener('selectionchange', onChange)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('selectionchange', onChange)
+    }
+  }, [])
+
+  const refreshMarks = () => qc.invalidateQueries({ queryKey: ['highlights', bookId] })
+  const addHighlight = async (color: HighlightColor, withNote: boolean) => {
+    if (!picked) return
+    try {
+      const h = await highlightsApi.add({ bookId, ...picked.anchor, color })
+      window.getSelection()?.removeAllRanges()
+      setPicked(null)
+      qc.setQueryData<Highlight[]>(['highlights', bookId], (old) => [...(old ?? []), h])
+      refreshMarks()
+      if (withNote) setEditing({ id: h.id, note: true })
+    } catch (e) {
+      toast.error(e)
+    }
+  }
+  const changeHighlight = async (id: number, body: { note?: string | null; color?: HighlightColor }) => {
+    try {
+      const h = await highlightsApi.update(id, body)
+      qc.setQueryData<Highlight[]>(['highlights', bookId], (old) => (old ?? []).map((x) => (x.id === id ? h : x)))
+      if (body.note !== undefined) toast.success('Note saved')
+    } catch (e) {
+      toast.error(e)
+    }
+  }
+  const removeHighlight = async (id: number) => {
+    try {
+      await highlightsApi.remove(id)
+      qc.setQueryData<Highlight[]>(['highlights', bookId], (old) => (old ?? []).filter((x) => x.id !== id))
+      setEditing(null)
+    } catch (e) {
+      toast.error(e)
+    }
+  }
+  const shareQuote = async (quote: string) => {
+    if (!text.data) return
+    try {
+      const t0 = themes[prefs.theme]
+      const blob = await quotePicture({ quote, title: text.data.title, authors: text.data.authors, font: fontById(prefs.font).family, paper: t0.paper, ink: t0.ink, accent: t0.accent, muted: t0.muted })
+      const how = await shareOrDownload(blob, `${text.data.title.replace(/[^\p{L}\p{N}]+/gu, '-').slice(0, 60)}-quote.png`)
+      if (how === 'saved') toast.success('Quote picture saved')
+    } catch {
+      toast.error("Couldn't make the quote picture.")
+    }
+  }
+  const copyText = async (value: string, done: string) => {
+    try {
+      await navigator.clipboard.writeText(value)
+      toast.success(done)
+    } catch {
+      toast.error("Couldn't copy. Your browser didn't allow it.")
+    }
+  }
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return
       if (e.key === 'ArrowRight' || e.key === 'PageDown' || (e.key === ' ' && !e.shiftKey)) {
         e.preventDefault()
         next()
@@ -600,6 +690,11 @@ export default function ReaderPage() {
     }
     if ((e.target as HTMLElement).closest('a')) return
     if (window.getSelection?.()?.toString()) return
+    const mark = (e.target as HTMLElement).closest('mark.hl') as HTMLElement | null
+    if (mark?.dataset.h) {
+      setEditing({ id: Number(mark.dataset.h), note: false })
+      return
+    }
     const x = e.clientX / window.innerWidth
     if (x < 0.3) prev()
     else if (x > 0.7) next()
@@ -700,7 +795,7 @@ export default function ReaderPage() {
               lang="en"
               data-justify={prefs.justify}
               data-testid="book-page"
-              className={cn('book relative', !animate && 'animate-page-in')}
+              className={cn('book relative select-text', !animate && 'animate-page-in')}
               style={{
                 ...columns,
                 transform: `translateX(${-view * geo.perView * (geo.colW + geo.gap)}px)`,
@@ -777,6 +872,17 @@ export default function ReaderPage() {
               <Headphones className="size-5" />
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setPanel(panel === 'notes' ? null : 'notes')}
+            aria-expanded={panel === 'notes'}
+            className={iconBtn}
+            style={{ color: t.muted }}
+            aria-label="Highlights and notes"
+            title="Highlights and notes"
+          >
+            <Highlighter className="size-5" />
+          </button>
           {chapters.length > 0 && (
             <button
               type="button"
@@ -827,6 +933,32 @@ export default function ReaderPage() {
         </div>
       </footer>
 
+      {picked && !editing && (
+        <SelectionBar
+          rect={picked.rect}
+          below={coarse}
+          theme={t}
+          signedIn={!!user}
+          onColor={(c) => addHighlight(c, false)}
+          onNote={() => addHighlight('yellow', true)}
+          onPicture={() => shareQuote(picked.anchor.quote)}
+          onCopy={() => copyText(`“${picked.anchor.quote}”\n— ${title}, ${text.data?.authors ?? ''}`, 'Copied')}
+        />
+      )}
+      {editing && highlights.find((h) => h.id === editing.id) && (
+        <HighlightSheet
+          highlight={highlights.find((h) => h.id === editing.id)!}
+          theme={t}
+          font={font.family}
+          focusNote={editing.note}
+          onClose={() => setEditing(null)}
+          onSave={(note) => changeHighlight(editing.id, { note: note.trim() || null })}
+          onColor={(color) => changeHighlight(editing.id, { color })}
+          onPicture={() => shareQuote(highlights.find((h) => h.id === editing.id)!.quote)}
+          onDelete={() => removeHighlight(editing.id)}
+        />
+      )}
+
       {/* Listen mode controls */}
       {listening && (
         <div className={cn('fixed left-1/2 z-20 -translate-x-1/2 font-sans transition-all duration-300', showChrome ? 'bottom-16' : 'bottom-4')}>
@@ -874,7 +1006,7 @@ export default function ReaderPage() {
             style={{ background: t.paper, color: t.ink, borderColor: line }}
           >
             <div className="flex items-center justify-between border-b px-4 py-3" style={{ borderColor: line }}>
-              <p className="text-sm font-semibold">{panel === 'chapters' ? 'Contents' : 'Reading settings'}</p>
+              <p className="text-sm font-semibold">{panel === 'chapters' ? 'Contents' : panel === 'notes' ? `Highlights and notes${highlights.length ? ` (${highlights.length})` : ''}` : 'Reading settings'}</p>
               <button type="button" onClick={() => setPanel(null)} className="rounded p-1" style={{ color: t.muted }} aria-label="Close">
                 <X className="size-4" />
               </button>
@@ -897,6 +1029,22 @@ export default function ReaderPage() {
                   </li>
                 ))}
               </ol>
+            ) : panel === 'notes' ? (
+              <NotesList
+                list={highlights}
+                theme={t}
+                font={font.family}
+                signedIn={!!user}
+                onGo={(h) => {
+                  goOffset(h.startBlock)
+                  setPanel(null)
+                }}
+                onOpen={(h) => {
+                  setPanel(null)
+                  setEditing({ id: h.id, note: true })
+                }}
+                onCopyAll={() => copyText(notesText(title, text.data?.authors ?? '', highlights), 'Notes copied')}
+              />
             ) : (
               <TypePanel prefs={prefs} setPrefs={setPrefs} theme={t} />
             )}
