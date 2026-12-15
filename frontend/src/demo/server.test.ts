@@ -1,5 +1,11 @@
-import { demoFetch, resetDemo } from './server'
+import { demoFetch, reloadDemo, resetDemo } from './server'
 import seed from './seed.json'
+import freeBooks from './free-books.json'
+
+const TITLES = seed.books.length + freeBooks.books.length
+/** The free books come after the sample books, in the order of free-books.json. */
+const FIRST_FREE = Math.max(...seed.books.map((b) => b.id)) + 1
+const freeBook = (n = 0) => ({ id: FIRST_FREE + n })
 
 async function call(method: string, path: string, token?: string, body?: unknown) {
   const headers: Record<string, string> = {}
@@ -26,15 +32,16 @@ describe('demo server', () => {
     expect(books.body.content.map((b: { title: string }) => b.title)).toEqual(['Project Hail Mary', 'The Martian'])
     const admin = await login('admin@library.local', 'admin123')
     const dash = await call('GET', '/dashboard', admin)
-    expect(dash.body.totals.titles).toBe(seed.books.length)
-    expect(seed.books.length).toBeGreaterThan(900)
+    expect(dash.body.totals.titles).toBe(TITLES)
+    expect(freeBooks.books.length).toBeGreaterThan(900)
     expect(dash.body.loansByDay).toHaveLength(30)
   })
 
   it('links the free Project Gutenberg books to their online edition', async () => {
-    const free = seed.books.find((b) => b.publisher === 'Project Gutenberg')!
+    const free = freeBook()
     const res = await call('GET', `/books/${free.id}`)
-    expect(res.body.readUrl).toMatch(/^https:\/\/www\.gutenberg\.org\/ebooks\/\d+$/)
+    expect(res.body.readUrl).toBe(`https://www.gutenberg.org/ebooks/${freeBooks.books[0][0]}`)
+    expect(res.body.publisher).toBe('Project Gutenberg')
     expect(res.body.copies.length).toBeGreaterThan(0)
   })
 
@@ -73,11 +80,27 @@ describe('demo server', () => {
     const reg = await call('POST', '/auth/register', undefined, { fullName: 'Asha', email: 'asha@test.local', password: 'password1' })
     expect(reg.status).toBe(201)
     expect((await call('POST', '/auth/register', undefined, { fullName: 'A', email: 'ASHA@test.local', password: 'password1' })).status).toBe(409)
-    expect(localStorage.getItem('shelfwise.demo.v3')).toContain('asha@test.local')
+    expect(localStorage.getItem('shelfwise.demo.v4')).toContain('asha@test.local')
+  })
+
+  it('keeps changes to the free books small in storage and brings them back on reload', async () => {
+    const admin = await login('admin@library.local', 'admin123')
+    const ids = [freeBook(0).id, freeBook(1).id]
+    expect((await call('POST', '/admin/books/bulk', admin, { ids, action: 'SET_GENRE', genre: 'Staff Picks' })).body.done).toBe(2)
+    const gone = freeBook(2).id
+    expect((await call('DELETE', `/books/${gone}`, admin)).status).toBe(204)
+    expect(localStorage.getItem('shelfwise.demo.v4')!.length).toBeLessThan(200_000)
+
+    reloadDemo()
+    expect((await call('GET', `/books/${ids[0]}`)).body.genre).toBe('Staff Picks')
+    expect((await call('GET', `/books/${gone}`)).status).toBe(404)
+    expect((await call('GET', '/dashboard', admin)).body.totals.titles).toBe(TITLES - 1)
+    const available = await call('GET', '/books?available=true&size=1')
+    expect(available.body.totalElements).toBeGreaterThan(900)
   })
 
   it('keeps each reader’s place, finished books and saved books', async () => {
-    const free = seed.books.find((b) => b.publisher === 'Project Gutenberg')!
+    const free = freeBook()
     const reg = await call('POST', '/auth/register', undefined, { fullName: 'Ravi Kumar', email: 'ravi@example.com', password: 'longpassword' })
     const token = reg.body.token as string
     expect((await call('GET', `/books/${free.id}`, token)).body).toMatchObject({ readable: true, favorite: false, myProgress: null })
@@ -106,7 +129,7 @@ describe('demo server', () => {
     expect(res.body).toMatchObject({ announcement: 'Closed on Monday', allowRegistration: false, readerEnabled: false })
     const reg = await call('POST', '/auth/register', undefined, { fullName: 'Late Comer', email: 'late@example.com', password: 'longpassword' })
     expect(reg.status).toBe(403)
-    const free = seed.books.find((b) => b.publisher === 'Project Gutenberg')!
+    const free = freeBook()
     expect((await call('GET', `/books/${free.id}`)).body.readable).toBe(false)
     expect((await call('GET', `/books/${free.id}/text`)).status).toBe(403)
   })
@@ -117,11 +140,11 @@ describe('demo server', () => {
     expect((await call('GET', '/admin/overview', librarian)).status).toBe(403)
 
     const overview = (await call('GET', '/admin/overview', admin)).body
-    expect(overview.books.titles).toBe(seed.books.length)
+    expect(overview.books.titles).toBe(TITLES)
     expect(overview.signupsByDay).toHaveLength(30)
     expect(overview.mostRead.length).toBeGreaterThan(0)
 
-    const free = seed.books.filter((b) => b.publisher === 'Project Gutenberg').slice(0, 3).map((b) => b.id)
+    const free = [0, 1, 2].map((n) => freeBook(n).id)
     const bulk = await call('POST', '/admin/books/bulk', admin, { ids: free, action: 'SET_GENRE', genre: 'Staff Picks' })
     expect(bulk.body).toMatchObject({ done: 3, skipped: 0 })
     expect((await call('GET', `/books/${free[0]}`)).body.genre).toBe('Staff Picks')

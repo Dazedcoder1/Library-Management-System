@@ -1,4 +1,4 @@
-// Builds server/catalog/gutenberg-books.json: about 1000 public-domain English books
+// Builds server/catalog/gutenberg-books.json: about 10,000 public-domain English books
 // from Project Gutenberg, spread across the library's genres and picked by download count.
 //
 // Metadata comes from Project Gutenberg's own catalogue in RDF form
@@ -6,14 +6,14 @@
 //
 //   curl -fsSLo rdf.tar.bz2 https://www.gutenberg.org/cache/epub/feeds/rdf-files.tar.bz2
 //   mkdir rdf && tar -xjf rdf.tar.bz2 -C rdf
-//   node scripts/catalog/fetch-gutenberg.mjs 1000 rdf
+//   node scripts/catalog/fetch-gutenberg.mjs 10000 rdf
 //
 // No dependencies; needs Node 20+.
 import { readFile, readdir, writeFile, mkdir } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const TARGET = Number(process.argv[2] ?? 1000)
+const TARGET = Number(process.argv[2] ?? 10000)
 const RDF_DIR = process.argv[3] ?? 'rdf'
 const OUT = resolve(dirname(fileURLToPath(import.meta.url)), '../../server/catalog/gutenberg-books.json')
 // Genre, its share of the catalogue, and Gutendex topic searches (they match subjects and bookshelves).
@@ -65,6 +65,8 @@ function parseRdf(xml) {
   if (type && type !== 'Text') return null
   const rights = first(xml, /<dcterms:rights>([^<]*)<\/dcterms:rights>/) ?? ''
   if (/copyright/i.test(rights) && !/public domain/i.test(rights)) return null
+  // Every book has to open in the reader, which needs a plain-text edition.
+  if (!/text\/plain/.test(xml)) return null
   const languages = all(xml, /<dcterms:language>[\s\S]*?<rdf:value[^>]*>([^<]*)<\/rdf:value>/g)
   if (!languages.includes('en')) return null
   const title = first(xml, /<dcterms:title>([\s\S]*?)<\/dcterms:title>/)
@@ -138,6 +140,8 @@ function toBook(r, genre) {
 const SKIP_TITLE = /\b(index of|complete works|the works of|project gutenberg|widger|bibliography|catalog(ue)? of|magazine|journal|household words|punch,? or)\b|\b(vol\.?|volume|no\.|number|part|issue)\s*([0-9]+|[ivxlc]+)\b/i
 // Books Project Gutenberg has no plain-text edition of (mostly maths with equations), so they can't open in the reader.
 const NO_PLAIN_TEXT = new Set([38769, 33283, 21076, 5740, 14550])
+// Books downloaded fewer times than this in the last 30 days are left out.
+const MIN_DOWNLOADS = 20
 const key = (r) => `${r.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').slice(0, 6).join(' ')}|${r.creators[0] ?? ''}`
 
 const NONFICTION = new Set(['Biography', 'Philosophy', 'Self-Help', 'Business', 'Programming', 'Technology', 'Science', 'History'])
@@ -146,7 +150,7 @@ const records = []
 const seen = new Map()
 for await (const file of rdfFiles(RDF_DIR)) {
   const r = parseRdf(await readFile(file, 'utf8'))
-  if (!r || r.downloads < 50 || SKIP_TITLE.test(r.title) || NO_PLAIN_TEXT.has(r.id)) continue
+  if (!r || r.downloads < MIN_DOWNLOADS || SKIP_TITLE.test(r.title) || NO_PLAIN_TEXT.has(r.id)) continue
   const k = key(r)
   const other = seen.get(k)
   if (other && other.downloads >= r.downloads) continue
@@ -176,17 +180,17 @@ for (const r of records) {
   if (genre) byGenre.get(genre).push(r)
 }
 
-function collect(genre, topics, want) {
-  return byGenre.get(genre).slice(0, want).map((r) => toBook(r, genre))
+function collect(genre) {
+  return byGenre.get(genre).map((r) => toBook(r, genre))
 }
 
 const chosen = new Map() // gutenberg id -> book
 const pool = new Map() // genre -> candidates in popularity order
 const scale = TARGET / GENRES.reduce((n, g) => n + g[1], 0)
 
-for (const [genre, share, topics] of GENRES) {
+for (const [genre, share] of GENRES) {
   const want = Math.round(share * scale)
-  const candidates = collect(genre, topics, want * 3)
+  const candidates = collect(genre)
   pool.set(genre, candidates)
   let taken = 0
   for (const b of candidates) {
@@ -211,7 +215,8 @@ topUp: while (chosen.size < TARGET) {
   if (!added) break
 }
 
-const books = [...chosen.values()]
+// Most downloaded first, so the books people are likeliest to open come first everywhere.
+const books = [...chosen.values()].sort((a, b) => b.downloads - a.downloads || a.gutenbergId - b.gutenbergId)
 if (books.length < TARGET * 0.9) throw new Error(`Only found ${books.length} books`)
 await mkdir(dirname(OUT), { recursive: true })
 await writeFile(OUT, '[\n' + books.map((b) => JSON.stringify(b)).join(',\n') + '\n]\n')

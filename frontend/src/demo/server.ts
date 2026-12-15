@@ -6,9 +6,10 @@
  * kept in localStorage, so changes survive a reload. The real app never loads this file.
  */
 import seed from './seed.json'
+import freeBooks from './free-books.json'
 import { textBody, textChapters } from './text'
 
-const STORE_KEY = 'shelfwise.demo.v3'
+const STORE_KEY = 'shelfwise.demo.v4'
 const DAY = 86_400_000
 const ZONE = 'Asia/Kolkata'
 
@@ -43,9 +44,38 @@ const DEMO_PASSWORDS: Record<string, string> = {
 
 let state: State | null = null
 
+type FreeRow = [number, string, string | null, string, string, string | null, string | null, number, number, number]
+
+/**
+ * Turns the compact list of free Project Gutenberg books (free-books.json) into books with paper copies.
+ * Ids follow on from the sample books, in list order, so they are the same on every visit.
+ */
+function freeCatalogue(now: number): { books: BookE[]; copies: CopyE[] } {
+  const shelves = [...new Set((seed.copies as CopyE[]).map((c) => c.shelfLocation).filter((s): s is string => !!s))]
+  let bookId = Math.max(0, ...(seed.books as BookE[]).map((b) => b.id))
+  let copyId = Math.max(0, ...(seed.copies as CopyE[]).map((c) => c.id))
+  const books: BookE[] = []
+  const copies: CopyE[] = []
+  for (const [gid, title, subtitle, authors, genre, tags, description, cover, daysAgo, count] of freeBooks.books as FreeRow[]) {
+    const createdAt = now - daysAgo * DAY - ((gid * 7919) % DAY)
+    const id = ++bookId
+    books.push({
+      id, isbn: null, title, subtitle, authors, publisher: 'Project Gutenberg', publishedYear: null, genre, language: 'English',
+      pages: null, description, coverUrl: cover ? `https://www.gutenberg.org/cache/epub/${gid}/pg${gid}.cover.medium.jpg` : null,
+      readUrl: `https://www.gutenberg.org/ebooks/${gid}`, tags, loanCount: 0, ratingAvg: 0, ratingCount: 0, createdAt, updatedAt: createdAt,
+    })
+    for (let i = 0; i < count; i++) {
+      copies.push({
+        id: ++copyId, bookId: id, barcode: `GB${gid}-${i + 1}`, status: 'AVAILABLE',
+        shelfLocation: shelves.length ? shelves[(gid + i) % shelves.length] : null, acquiredAt: createdAt,
+      })
+    }
+  }
+  return { books, copies }
+}
+
 /** Builds fresh sample data. The seed stores times as offsets from "now", so the demo always looks current. */
-function freshState(): State {
-  const now = Date.now()
+function freshState(now = Date.now()): State {
   const shift = <T extends object>(rows: T[]): T[] =>
     rows.map((r) => {
       const out: Record<string, unknown> = { ...(r as Record<string, unknown>) }
@@ -57,10 +87,12 @@ function freshState(): State {
   const users = shift(seed.users as UserE[])
   const passwords: Record<string, string> = {}
   for (const u of users) passwords[u.email] = DEMO_PASSWORDS[u.email] ?? 'member123'
+  const free = freeCatalogue(now)
+  const books = [...shift(seed.books as BookE[]), ...free.books]
   return {
     users,
-    books: shift(seed.books as BookE[]),
-    copies: shift(seed.copies as CopyE[]),
+    books,
+    copies: [...shift(seed.copies as CopyE[]), ...free.copies],
     loans: shift(seed.loans as LoanE[]),
     holds: shift(seed.holds as HoldE[]),
     fines: shift(seed.fines as FineE[]),
@@ -69,7 +101,7 @@ function freshState(): State {
     activities: shift(seed.activities as ActivityE[]),
     settings: { announcement: null, allowRegistration: true, readerEnabled: true, ...(seed.settings as Settings) },
     passwords,
-    ...sampleReading(users, shift(seed.books as BookE[]), now),
+    ...sampleReading(users, books, now),
   }
 }
 
@@ -99,37 +131,94 @@ function sampleReading(users: UserE[], books: BookE[], now: number) {
   return { progress, favorites }
 }
 
-const seedReadUrl = new Map((seed.books as BookE[]).filter((b) => b.readUrl).map((b) => [b.id, b.readUrl!]))
+/**
+ * What is kept in localStorage. Ten thousand books with their copies are too big for it, so books and copies
+ * are kept as changes from the sample data the demo started with (rebuilt from `startedAt`).
+ */
+interface Saved {
+  startedAt: number
+  state: Omit<State, 'books' | 'copies'>
+  books: Changes<BookE>
+  copies: Changes<CopyE>
+}
+interface Changes<T> { changed: T[]; removed: number[] }
+
+let startedAt = 0
+let base: { books: Map<number, string>; copies: Map<number, string> } | null = null
+
+function remember(books: BookE[], copies: CopyE[]) {
+  base = {
+    books: new Map(books.map((b) => [b.id, JSON.stringify(b)])),
+    copies: new Map(copies.map((c) => [c.id, JSON.stringify(c)])),
+  }
+}
+
+function changesFrom<T extends { id: number }>(rows: T[], original: Map<number, string>): Changes<T> {
+  const present = new Set<number>()
+  const changed: T[] = []
+  for (const r of rows) {
+    present.add(r.id)
+    if (original.get(r.id) !== JSON.stringify(r)) changed.push(r)
+  }
+  const removed = [...original.keys()].filter((id) => !present.has(id))
+  return { changed, removed }
+}
+
+function applyChanges<T extends { id: number }>(rows: T[], changes: Changes<T>): T[] {
+  const removed = new Set(changes.removed)
+  const byId = new Map(changes.changed.map((r) => [r.id, r]))
+  const out = rows.filter((r) => !removed.has(r.id)).map((r) => byId.get(r.id) ?? r)
+  const known = new Set(rows.map((r) => r.id))
+  for (const r of changes.changed) if (!known.has(r.id)) out.push(r)
+  return out.sort((a, b) => a.id - b.id)
+}
 
 function db(): State {
   if (state) return state
   try {
-    const saved = localStorage.getItem(STORE_KEY)
-    if (saved) state = JSON.parse(saved) as State
+    const raw = localStorage.getItem(STORE_KEY)
+    if (raw) {
+      const saved = JSON.parse(raw) as Saved
+      const fresh = freshState(saved.startedAt)
+      remember(fresh.books, fresh.copies)
+      startedAt = saved.startedAt
+      state = { ...saved.state, books: applyChanges(fresh.books, saved.books), copies: applyChanges(fresh.copies, saved.copies) } as State
+    }
   } catch {
     state = null
   }
-  if (!state) state = freshState()
+  if (!state) {
+    startedAt = Date.now()
+    state = freshState(startedAt)
+    remember(state.books, state.copies)
+  }
   state.progress ??= []
   state.favorites ??= []
-  // Saved demos from before a book got its free text pick up the link from the sample data.
-  for (const b of state.books) {
-    if (!b.readUrl) b.readUrl = seedReadUrl.get(b.id) ?? b.readUrl
-  }
   return state
 }
 
 function save() {
+  if (!state || !base) return
   try {
-    localStorage.setItem(STORE_KEY, JSON.stringify(state))
+    const { books, copies, ...rest } = state
+    const saved: Saved = { startedAt, state: rest, books: changesFrom(books, base.books), copies: changesFrom(copies, base.copies) }
+    localStorage.setItem(STORE_KEY, JSON.stringify(saved))
   } catch {
     /* storage full or blocked: the demo still works until the page is reloaded */
   }
 }
 
+/** Reads the demo data again from storage, as a page reload would (used by tests). */
+export function reloadDemo() {
+  state = null
+  base = null
+}
+
 /** Puts the sample data back the way it started. */
 export function resetDemo() {
-  state = freshState()
+  startedAt = Date.now()
+  state = freshState(startedAt)
+  remember(state.books, state.copies)
   save()
 }
 
@@ -741,6 +830,7 @@ on('POST', '/auth/me/password', (ctx) => {
 })
 
 // books
+const titleOrder = new Intl.Collator('en')
 on('GET', '/books', (ctx) => {
   const { q } = ctx
   let rows = [...db().books]
@@ -758,8 +848,11 @@ on('GET', '/books', (ctx) => {
   if (from) rows = rows.filter((b) => b.publishedYear != null && b.publishedYear >= Number(from))
   const to = q.get('yearTo')
   if (to) rows = rows.filter((b) => b.publishedYear != null && b.publishedYear <= Number(to))
-  if (q.get('available') === 'true') rows = rows.filter((b) => db().copies.some((c) => c.bookId === b.id && c.status === 'AVAILABLE'))
-  const byTitle = (a: BookE, b: BookE) => a.title.localeCompare(b.title)
+  if (q.get('available') === 'true') {
+    const onShelf = new Set(db().copies.filter((c) => c.status === 'AVAILABLE').map((c) => c.bookId))
+    rows = rows.filter((b) => onShelf.has(b.id))
+  }
+  const byTitle = (a: BookE, b: BookE) => titleOrder.compare(a.title, b.title)
   const sorts: Record<string, (a: BookE, b: BookE) => number> = {
     title: byTitle,
     newest: (a, b) => (b.publishedYear ?? -1e9) - (a.publishedYear ?? -1e9) || byTitle(a, b),

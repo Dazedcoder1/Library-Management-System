@@ -19,7 +19,7 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 150
     defaults:
       run:
         working-directory: frontend
@@ -47,10 +47,14 @@ jobs:
           restore-keys: |
             demo-texts-gz-
             demo-texts-
+      # Ships the most downloaded books' texts, up to 800 MB (GitHub Pages sites can be 1 GB at most).
+      # Each run downloads for up to 90 minutes and publishes what it has; the next run carries on from the cache.
       - name: Download book texts from Project Gutenberg
         id: download
         if: vars.API_URL == ''
-        run: node ../scripts/catalog/fetch-demo-texts.mjs src/demo/seed.json demo-texts all
+        env:
+          DOWNLOAD_MINUTES: '90'
+        run: node ../scripts/catalog/fetch-demo-texts.mjs src/demo/free-books.json demo-texts 800
       # Saved as soon as anything new arrives, even when a newer push cancels this run, so the next run carries on.
       - name: Save book texts
         if: always() && vars.API_URL == '' && steps.download.outputs.changed == 'true'
@@ -62,7 +66,8 @@ jobs:
         if: vars.API_URL == ''
         run: |
           npm run build:demo -- --base=/${{ github.event.repository.name }}/
-          mkdir -p dist/texts && cp demo-texts/*.txt.gz demo-texts/index.json dist/texts/
+          mkdir -p dist/texts && cp demo-texts/index.json dist/texts/
+          node -e 'for (const id of require("./demo-texts/index.json")) require("fs").copyFileSync(`demo-texts/${id}.txt.gz`, `dist/texts/${id}.txt.gz`)'
       # GitHub Pages serves 404.html for unknown paths, which lets links like /books/5 open the app.
       - run: cp dist/index.html dist/404.html && touch dist/.nojekyll
       - name: Publish to gh-pages

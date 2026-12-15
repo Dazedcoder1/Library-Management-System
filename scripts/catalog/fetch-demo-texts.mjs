@@ -1,30 +1,29 @@
 // Downloads the texts of the demo site's Project Gutenberg books, so visitors can read them in the
 // browser-only demo (which has no server to fetch them).
 //
-//   node scripts/catalog/fetch-demo-texts.mjs <seed.json> <out dir> [count=all]
+//   node scripts/catalog/fetch-demo-texts.mjs <free-books.json> <out dir> [size limit in MB=800]
 //
 // Writes <out>/<ebook number>.txt.gz (the book's own text, without Project Gutenberg's licence, gzipped) and
-// <out>/index.json, the list of ebook numbers it saved. Files already in <out> are kept, so a cache works;
-// plain .txt files from older runs are compressed instead of downloaded again.
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+// <out>/index.json, the list of ebook numbers that go on the website. Books are taken most downloaded first
+// (the order of free-books.json) until their texts add up to the size limit, because GitHub Pages publishes
+// sites of up to 1 GB. Files already in <out> are kept, so a cache works; plain .txt files from older runs are
+// compressed instead of downloaded again. Cached texts past the limit stay in <out> but aren't listed.
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 
-const [seedPath, outDir, countArg = 'all'] = process.argv.slice(2)
-if (!seedPath || !outDir) {
-  console.error('Usage: node fetch-demo-texts.mjs <seed.json> <out dir> [count|all]')
+const [listPath, outDir, limitArg = '800'] = process.argv.slice(2)
+if (!listPath || !outDir) {
+  console.error('Usage: node fetch-demo-texts.mjs <free-books.json> <out dir> [size limit in MB]')
   process.exit(2)
 }
-const count = countArg === 'all' ? Infinity : Number(countArg)
-const seed = JSON.parse(readFileSync(seedPath, 'utf8'))
-const URL_RE = /^https:\/\/www\.gutenberg\.org\/ebooks\/(\d{1,8})\/?$/
-
-const picks = seed.books
-  .map((b) => ({ b, id: Number(URL_RE.exec(b.readUrl ?? '')?.[1] ?? 0) }))
-  .filter((x) => x.id > 0)
-  .sort((x, y) => (y.b.loanCount ?? 0) - (x.b.loanCount ?? 0) || x.b.title.localeCompare(y.b.title))
-  .filter((x, i, all) => all.findIndex((y) => y.id === x.id) === i)
-  .slice(0, count)
+const LIMIT = Number(limitArg) * 1024 * 1024
+// Downloading thousands of texts takes hours, so a run can stop after a while (DOWNLOAD_MINUTES) and publish
+// what it has. The texts are cached between runs, so the next run carries on where this one stopped.
+const DEADLINE = process.env.DOWNLOAD_MINUTES ? Date.now() + Number(process.env.DOWNLOAD_MINUTES) * 60_000 : Infinity
+const picks = JSON.parse(readFileSync(listPath, 'utf8')).books
+  .map((row) => ({ id: Number(row[0]), title: String(row[1]) }))
+  .filter((x, i, all) => x.id > 0 && all.findIndex((y) => y.id === x.id) === i)
 
 const START = /^\*\*\*\s*START OF (THE|THIS) PROJECT GUTENBERG.*$/im
 const END = /^\*\*\*\s*END OF (THE|THIS) PROJECT GUTENBERG.*$/im
@@ -69,31 +68,46 @@ function changed() {
   appendFileSync(process.env.GITHUB_OUTPUT, 'changed=true\n')
   flagged = true
 }
-for (const { b, id } of picks) {
+/** The list the website reads; written as the run goes, so a stopped run still leaves a usable list. */
+const writeIndex = () => writeFileSync(join(outDir, 'index.json'), JSON.stringify([...saved].sort((a, b) => a - b)))
+let total = 0
+let full = false
+for (const { id, title } of picks) {
+  if (total >= LIMIT) {
+    full = true
+    break
+  }
   const file = join(outDir, `${id}.txt.gz`)
   const plain = join(outDir, `${id}.txt`)
-  if (existsSync(file)) {
-    saved.push(id)
-    continue
-  }
-  if (existsSync(plain)) {
+  if (!existsSync(file) && existsSync(plain)) {
     writeFileSync(file, gz(readFileSync(plain, 'utf8')))
     rmSync(plain)
     changed()
-    saved.push(id)
-    continue
   }
-  const raw = await download(id)
-  fetched++
-  if (raw) {
-    writeFileSync(file, gz(body(raw)))
-    changed()
-    saved.push(id)
-    console.log(`saved ${id} ${b.title}`)
-  } else {
-    console.warn(`skipped ${id} ${b.title}: no text`)
+  if (!existsSync(file) && Date.now() < DEADLINE) {
+    const raw = await download(id)
+    fetched++
+    if (raw) {
+      writeFileSync(file, gz(body(raw)))
+      changed()
+      console.log(`saved ${id} ${title}`)
+    } else {
+      console.warn(`skipped ${id} ${title}: no text`)
+    }
+    await sleep(1000)
   }
-  await sleep(1000)
+  if (!existsSync(file)) continue
+  const size = statSync(file).size
+  if (total + size > LIMIT) {
+    full = true
+    break
+  }
+  total += size
+  saved.push(id)
+  if (saved.length % 50 === 0) writeIndex()
 }
-writeFileSync(join(outDir, 'index.json'), JSON.stringify(saved.sort((a, b) => a - b)))
-console.log(`${saved.length} of ${picks.length} texts ready in ${outDir} (${fetched} downloaded this run)`)
+writeIndex()
+const mb = (n) => `${Math.round(n / 1024 / 1024)} MB`
+console.log(`${saved.length} of ${picks.length} texts ready in ${outDir} (${mb(total)}, ${fetched} downloaded this run)`)
+if (full) console.log(`Stopped at the ${mb(LIMIT)} limit; the other books are readable in the full app.`)
+else if (Date.now() >= DEADLINE && saved.length < picks.length) console.log('Out of time for this run; the next run downloads more.')
