@@ -127,10 +127,10 @@ describe('the bundled free books', () => {
     'Adventure', 'Comics', "Children's", 'Young Adult', 'Poetry', 'Drama', 'Humor', 'Biography', 'Philosophy', 'Self-Help',
     'Business', 'Programming', 'Technology', 'Science', 'History', 'Classics', 'Fiction'])
 
-  it('holds about a thousand well-formed books', async () => {
+  it('holds about ten thousand well-formed books', async () => {
     const { default: entries } = await import('../catalog/gutenberg-books.json')
-    expect(entries.length).toBeGreaterThanOrEqual(900)
-    expect(entries.length).toBeLessThanOrEqual(1100)
+    expect(entries.length).toBeGreaterThanOrEqual(9000)
+    expect(entries.length).toBeLessThanOrEqual(10500)
     const ids = new Set<number>()
     const genres = new Set<string>()
     for (const e of entries as { gutenbergId: number; title: string; subtitle: string | null; authors: string; genre: string; coverUrl: string | null; description: string | null }[]) {

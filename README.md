@@ -10,7 +10,7 @@ It replaces the original console app, which kept data in plain text files and ra
 
 **For members**
 - A Discover home page with a big search box, genre tiles, and shelves of popular, top-rated, new and per-genre books.
-- About 1,000 public-domain books from Project Gutenberg across 24 genres. Members read the whole book right in the app with **Read now**, with no trip to another site.
+- About 10,000 public-domain books from Project Gutenberg across 24 genres. Members read the whole book right in the app with **Read now**, with no trip to another site.
 - A reader built for long books: pages you turn with the arrow keys or a swipe, a chapter list, light, sepia and dark pages, serif or sans text in five sizes, and your place saved as you read.
 - **My shelf**: books in progress, books you finished and books you saved, plus a yearly reading goal with a progress ring.
 - **Book of the day**, **Continue reading** and a **Surprise me** button on the Discover page.
@@ -160,7 +160,7 @@ The server tests run on PGlite, a Postgres that runs in memory, so they need no 
 
 ## Free book catalogue
 
-`server/catalog/gutenberg-books.json` holds about 1,000 public-domain books from [Project Gutenberg](https://www.gutenberg.org), picked by genre and download count from Project Gutenberg's own catalogue, leaving out books Project Gutenberg has no plain-text edition of so that every one opens in the reader. A new library adds them as online editions with no paper copies, and the demo site uses the same list. To refresh it, run the **Refresh book catalogue** workflow, or follow the steps at the top of `scripts/catalog/fetch-gutenberg.mjs` and then run `node scripts/catalog/add-to-demo-seed.mjs`.
+`server/catalog/gutenberg-books.json` holds about 10,000 public-domain books from [Project Gutenberg](https://www.gutenberg.org), picked by genre and download count from Project Gutenberg's own catalogue, leaving out books Project Gutenberg has no plain-text edition of so that every one opens in the reader. A new library adds them as online editions with no paper copies; a library that started with an earlier, smaller list gets just the new books on its next start, and books its staff removed stay removed. The demo site uses the same list, written compactly to `frontend/src/demo/free-books.json`. GitHub Pages sites can be 1 GB at most, so the demo ships the texts of the most downloaded books up to 800 MB; the other books show their details and open on Project Gutenberg in the demo, and every book opens in the reader in the full app, which fetches each text the first time someone reads it. To refresh it, run the **Refresh book catalogue** workflow, or follow the steps at the top of `scripts/catalog/fetch-gutenberg.mjs` and then run `node scripts/catalog/add-to-demo-seed.mjs`.
 
 ## API
 

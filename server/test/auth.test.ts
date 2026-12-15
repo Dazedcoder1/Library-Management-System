@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { library, ok, TestLibrary } from './support'
 import catalogue from '../catalog/gutenberg-books.json'
+import { seedFreeBooks, type CatalogueEntry } from '../src/startup'
+import { readUrlFor } from '../src/gutenberg'
 
 describe('sign-in and access', () => {
   const lib = library()
@@ -105,6 +107,55 @@ describe('a new library', () => {
       // A second start of the server adds nothing more.
       lib.app = (await import('../src/app')).createApp({ ...lib.deps })
       expect(ok(await lib.get('/books?size=5')).totalElements).toBe(catalogue.length)
+    } finally {
+      await lib.stop()
+    }
+  })
+})
+
+describe('a bigger free-book catalogue in a later version', () => {
+  const entries = (catalogue as CatalogueEntry[]).slice(0, 6)
+  const count = async (lib: TestLibrary) => Number((await lib.deps.db.query<{ n: number }>("select count(*) as n from books where publisher = 'Project Gutenberg'"))[0].n)
+
+  it('adds only the new books, and books the staff removed stay removed', async () => {
+    const lib = await new TestLibrary().start()
+    try {
+      const now = new Date()
+      await seedFreeBooks(lib.deps.db, now, entries.slice(0, 3))
+      expect(await count(lib)).toBe(3)
+      await lib.deps.db.query('delete from books where read_url = $1', [readUrlFor(entries[1].gutenbergId)])
+      await seedFreeBooks(lib.deps.db, now, entries)
+      expect(await count(lib)).toBe(5)
+      const urls = (await lib.deps.db.query<{ read_url: string }>('select read_url from books')).map((r) => r.read_url)
+      expect(urls).not.toContain(readUrlFor(entries[1].gutenbergId))
+      await seedFreeBooks(lib.deps.db, now, entries)
+      expect(await count(lib)).toBe(5)
+    } finally {
+      await lib.stop()
+    }
+  })
+
+  it('tops up a library set up before the list was kept, without doubling its books', async () => {
+    const lib = await new TestLibrary().start()
+    try {
+      const now = new Date()
+      await seedFreeBooks(lib.deps.db, now, entries.slice(0, 2))
+      await lib.deps.db.query('delete from free_books_offered')
+      await seedFreeBooks(lib.deps.db, now, entries.slice(0, 4))
+      expect(await count(lib)).toBe(4)
+    } finally {
+      await lib.stop()
+    }
+  })
+
+  it('leaves a library that started with its own books as it is', async () => {
+    const lib = await new TestLibrary().start()
+    try {
+      await lib.newBook('Our Own Book', 'A. Writer', 'Fiction', 1)
+      await seedFreeBooks(lib.deps.db, new Date(), entries)
+      expect(await count(lib)).toBe(0)
+      await seedFreeBooks(lib.deps.db, new Date(), entries)
+      expect(await count(lib)).toBe(0)
     } finally {
       await lib.stop()
     }

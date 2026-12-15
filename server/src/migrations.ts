@@ -237,6 +237,17 @@ create table text_jobs (
 insert into text_jobs (id, updated_at) values (1, now());
 `,
   },
+  {
+    version: 6,
+    name: 'free books offered',
+    sql: `
+-- Every free book from the bundled catalogue that this library has been offered, so a bigger catalogue in a
+-- later version adds only the new books, and books the staff removed don't come back.
+create table free_books_offered (
+    gutenberg_id integer primary key
+);
+`,
+  },
 ]
 
 /** Brings the schema up to date. Safe to run from several copies of the server at once. */

@@ -24,12 +24,12 @@ jobs:
         run: |
           curl -fsSL --retry 5 --retry-delay 30 -o rdf.tar.bz2 https://www.gutenberg.org/cache/epub/feeds/rdf-files.tar.bz2
           mkdir rdf && tar -xjf rdf.tar.bz2 -C rdf && rm rdf.tar.bz2
-      - run: node scripts/catalog/fetch-gutenberg.mjs 1000 rdf
+      - run: node scripts/catalog/fetch-gutenberg.mjs 10000 rdf
       - run: node scripts/catalog/add-to-demo-seed.mjs
       - name: Commit the catalogue
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add server/catalog/gutenberg-books.json frontend/src/demo/seed.json
+          git add server/catalog/gutenberg-books.json frontend/src/demo/seed.json frontend/src/demo/free-books.json
           git diff --cached --quiet || git commit -m "Refresh the Project Gutenberg catalogue"
           git push
