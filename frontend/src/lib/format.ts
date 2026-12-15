@@ -15,6 +15,16 @@ export function formatMoney(amount: number | null | undefined, currency = 'INR',
   return fmt.format(Number.isFinite(value) ? value : 0)
 }
 
+/** A shop price: whole amounts without decimals (₹499), others with two (₹299.50). */
+export function formatPrice(amount: number, currency = 'INR', locale?: string): string {
+  if (!Number.isInteger(amount)) return formatMoney(amount, currency, locale)
+  try {
+    return new Intl.NumberFormat(locale, { style: 'currency', currency, minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(amount)
+  } catch {
+    return String(amount)
+  }
+}
+
 export function formatDate(value: string | null | undefined, locale?: string): string {
   if (!value) return '—'
   const d = new Date(value)

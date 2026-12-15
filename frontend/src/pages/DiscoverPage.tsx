@@ -9,6 +9,7 @@ import { useSettings } from '../hooks/settings'
 import { cn } from '../lib/cn'
 import { genreStyle } from '../lib/genres'
 import { BookCover } from '../components/BookCover'
+import { PriceBadge } from '../components/BookTile'
 import { Button, Skeleton } from '../components/ui'
 import { Reveal } from '../components/Reveal'
 
@@ -21,8 +22,9 @@ function ShelfBook({ book }: { book: BookSummary }) {
       to={`/books/${book.id}`}
       className="group w-32 shrink-0 snap-start rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 sm:w-36"
     >
-      <div className="transition duration-200 group-hover:-translate-y-1 group-hover:drop-shadow-lg">
+      <div className="relative transition duration-200 group-hover:-translate-y-1 group-hover:drop-shadow-lg">
         <BookCover title={book.title} authors={book.authors} coverUrl={book.coverUrl} />
+        <PriceBadge book={book} className="absolute right-1.5 top-1.5" />
       </div>
       <p className="mt-2 line-clamp-2 text-sm font-medium leading-snug text-slate-900 group-hover:text-indigo-600 dark:text-slate-100 dark:group-hover:text-indigo-300">
         {book.title}
@@ -294,6 +296,8 @@ export function DiscoverPage() {
       )}
 
       <Shelf title="Popular right now" query={{ sort: 'popular' }} href="/catalogue?sort=popular" />
+      <Shelf title="Free to read now" query={{ paid: false, sort: 'popular' }} href="/catalogue?paid=false" />
+      <Shelf title="Paid books" query={{ paid: true, sort: 'popular' }} href="/paid" />
       <Shelf title="Top rated" query={{ sort: 'rating' }} href="/catalogue?sort=rating" />
       <Shelf title="New arrivals" query={{ sort: 'recent' }} href="/catalogue" />
       {featured.map((g) => (

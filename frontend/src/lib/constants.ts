@@ -33,4 +33,6 @@ export const SORTS = [
   { value: 'newest', label: 'Newest published' },
   { value: 'popular', label: 'Most borrowed' },
   { value: 'rating', label: 'Top rated' },
+  { value: 'price', label: 'Price: low to high' },
+  { value: 'priceDesc', label: 'Price: high to low' },
 ]

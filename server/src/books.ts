@@ -23,6 +23,9 @@ export interface BookInput {
   copies: number | null
   shelfLocation: string | null
   readUrl: string | null
+  /** In hundredths (paise or cents). Null or 0 means the book is free. */
+  price: number | null
+  buyUrl: string | null
 }
 
 /** Reads a book from a request body (or a CSV row), collecting a message for each field that's wrong. */
@@ -44,6 +47,10 @@ export function readBook(v: Check): BookInput {
     shelfLocation: v.str('shelfLocation', { max: 60 }),
     readUrl: v.str('readUrl', {
       max: 500, pattern: /^(https?:\/\/[\s\S]*)?$/, patternMsg: 'Enter a web address that starts with http:// or https://',
+    }),
+    price: v.money('price', { min: 0, minMsg: "The price can't be negative" }),
+    buyUrl: v.str('buyUrl', {
+      max: 500, pattern: /^(https:\/\/[\s\S]*)?$/, patternMsg: 'Enter a web address that starts with https://',
     }),
   }
 }
@@ -78,6 +85,8 @@ async function columns(db: Db, b: BookInput, existing: Row | null) {
     cover_url: blankToNull(b.coverUrl),
     read_url: blankToNull(b.readUrl),
     tags: joinTags(b.tags),
+    price: b.price ? (b.price / 100).toFixed(2) : null,
+    buy_url: b.price ? blankToNull(b.buyUrl) : null,
   }
 }
 
@@ -106,10 +115,10 @@ export async function createBook(db: Db, b: BookInput, actor: User | null, s: Se
   const col = await columns(db, b, null)
   const r = await one<{ id: number }>(db,
     `insert into books (isbn, title, subtitle, authors, publisher, published_year, genre, language, pages, description,
-       cover_url, read_url, tags, created_at, updated_at)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $14) returning id`,
+       cover_url, read_url, tags, created_at, updated_at, price, buy_url)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $14, $15, $16) returning id`,
     [col.isbn, col.title, col.subtitle, col.authors, col.publisher, col.published_year, col.genre, col.language, col.pages,
-      col.description, col.cover_url, col.read_url, col.tags, now])
+      col.description, col.cover_url, col.read_url, col.tags, now, col.price, col.buy_url])
   await addCopies(db, r!.id, b.copies ?? 1, b.shelfLocation, s, now)
   if (actor) await record(db, actor, 'BOOK_ADDED', `added ${col.title} to the catalogue`, now)
   return r!.id
@@ -126,10 +135,11 @@ export async function updateBook(db: Db, existing: Row, b: BookInput, now: Date)
   }
   await db.query(
     `update books set isbn = $2, title = $3, subtitle = $4, authors = $5, publisher = $6, published_year = $7, genre = $8,
-       language = $9, pages = $10, description = $11, cover_url = $12, read_url = $13, tags = $14, cover_key = $15, updated_at = $16
+       language = $9, pages = $10, description = $11, cover_url = $12, read_url = $13, tags = $14, cover_key = $15, updated_at = $16,
+       price = $17, buy_url = $18
      where id = $1`,
     [existing.id, col.isbn, col.title, col.subtitle, col.authors, col.publisher, col.published_year, col.genre, col.language,
-      col.pages, col.description, col.cover_url, col.read_url, col.tags, coverKey, now])
+      col.pages, col.description, col.cover_url, col.read_url, col.tags, coverKey, now, col.price, col.buy_url])
   if ((existing.read_url ?? null) !== col.read_url) await db.query('delete from book_texts where book_id = $1', [existing.id])
   return dropKey
 }

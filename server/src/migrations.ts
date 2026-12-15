@@ -248,6 +248,16 @@ create table free_books_offered (
 );
 `,
   },
+  {
+    version: 7,
+    name: 'paid books',
+    sql: `
+-- Books that cost money to buy, shown in their own section. A book with no price is free to borrow or read.
+alter table books add column price numeric(10, 2);
+alter table books add column buy_url varchar(500);
+create index idx_books_price on books (price);
+`,
+  },
 ]
 
 /** Brings the schema up to date. Safe to run from several copies of the server at once. */

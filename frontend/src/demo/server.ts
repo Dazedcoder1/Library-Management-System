@@ -16,7 +16,7 @@ const ZONE = 'Asia/Kolkata'
 type Role = 'ADMIN' | 'LIBRARIAN' | 'MEMBER'
 
 interface UserE { id: number; email: string; fullName: string; phone: string | null; role: Role; cardNumber: string; status: 'ACTIVE' | 'SUSPENDED'; createdAt: number; readingGoal?: number | null }
-interface BookE { id: number; isbn: string | null; title: string; subtitle: string | null; authors: string; publisher: string | null; publishedYear: number | null; genre: string | null; language: string | null; pages: number | null; description: string | null; coverUrl: string | null; readUrl?: string | null; tags: string | null; loanCount: number; ratingAvg: number; ratingCount: number; createdAt: number; updatedAt: number }
+interface BookE { id: number; isbn: string | null; title: string; subtitle: string | null; authors: string; publisher: string | null; publishedYear: number | null; genre: string | null; language: string | null; pages: number | null; description: string | null; coverUrl: string | null; readUrl?: string | null; price?: number | null; buyUrl?: string | null; tags: string | null; loanCount: number; ratingAvg: number; ratingCount: number; createdAt: number; updatedAt: number }
 interface CopyE { id: number; bookId: number; barcode: string; status: string; shelfLocation: string | null; acquiredAt: number }
 interface LoanE { id: number; copyId: number; memberId: number; checkedOutAt: number; dueAt: number; returnedAt: number | null; renewals: number; status: 'ACTIVE' | 'RETURNED' | 'LOST'; dueSoonNotified: boolean; overdueNotified: boolean }
 interface HoldE { id: number; bookId: number; memberId: number; copyId: number | null; status: string; placedAt: number; readyAt: number | null; expiresAt: number | null }
@@ -458,6 +458,7 @@ function bookSummary(b: BookE) {
     availableCopies: copies.filter((c) => c.status === 'AVAILABLE').length,
     averageRating: Math.round(b.ratingAvg * 10) / 10, ratingCount: b.ratingCount,
     freeOnline: gutenbergId(b) !== null,
+    price: b.price ?? null,
   }
 }
 
@@ -471,6 +472,7 @@ function bookDetail(b: BookE, viewer: UserE | null) {
   return {
     ...bookSummary(b), publisher: b.publisher, pages: b.pages, description: b.description, tags: tagList(b),
     readUrl: b.readUrl ?? null,
+    buyUrl: b.buyUrl ?? null,
     readable: readable(b),
     favorite: viewer ? s.favorites.some((f) => f.userId === viewer.id && f.bookId === b.id) : false,
     myProgress: viewer ? (s.progress.find((p) => p.userId === viewer.id && p.bookId === b.id)?.percent ?? null) : null,
@@ -600,6 +602,12 @@ function applyBook(b: BookE, body: Record<string, unknown>) {
   if (!blankToNull(body.authors)) errors.authors = 'Enter at least one author'
   const readUrl = blankToNull(body.readUrl)
   if (readUrl && !/^https?:\/\//i.test(readUrl)) errors.readUrl = 'Enter a web address that starts with http:// or https://'
+  const rawPrice = body.price === undefined || body.price === null || body.price === '' ? null : Number(body.price)
+  if (rawPrice !== null && !Number.isFinite(rawPrice)) throw badRequest("The request couldn't be read. Please check the values and try again.")
+  if (rawPrice !== null && rawPrice < 0) errors.price = "The price can't be negative"
+  else if (rawPrice !== null && !/^\d{1,8}(\.\d{0,2}0*)?$/.test(String(body.price))) errors.price = 'Use at most 8 digits and 2 decimals'
+  const buyUrl = blankToNull(body.buyUrl)
+  if (buyUrl && !/^https:\/\//i.test(buyUrl)) errors.buyUrl = 'Enter a web address that starts with https://'
   invalid(errors)
   const isbn = normalizeIsbn(body.isbn)
   if (isbn && db().books.some((o) => o.id !== b.id && o.isbn === isbn)) throw conflict('A book with this ISBN is already in the catalogue.')
@@ -616,6 +624,8 @@ function applyBook(b: BookE, body: Record<string, unknown>) {
   b.description = blankToNull(body.description)
   b.coverUrl = blankToNull(body.coverUrl)
   b.readUrl = blankToNull(body.readUrl)
+  b.price = rawPrice ? Math.round(rawPrice * 100) / 100 : null
+  b.buyUrl = b.price ? buyUrl : null
   const tags = Array.isArray(body.tags) ? body.tags.map((t) => String(t).trim()).filter(Boolean) : []
   b.tags = tags.length ? tags.join(';') : null
   b.updatedAt = Date.now()
@@ -635,7 +645,7 @@ function addCopies(book: BookE, count: number, shelf: string | null) {
 
 // ---------------------------------------------------------------- CSV
 
-const CSV_HEADER = ['isbn', 'title', 'subtitle', 'authors', 'publisher', 'publishedYear', 'genre', 'language', 'pages', 'description', 'coverUrl', 'tags', 'copies', 'readUrl']
+const CSV_HEADER = ['isbn', 'title', 'subtitle', 'authors', 'publisher', 'publishedYear', 'genre', 'language', 'pages', 'description', 'coverUrl', 'tags', 'copies', 'readUrl', 'price', 'buyUrl']
 
 function quote(v: unknown) {
   if (v === null || v === undefined) return ''
@@ -670,7 +680,7 @@ function exportCsv() {
   const lines = [CSV_HEADER.join(',')]
   for (const b of [...db().books].sort((a, c) => a.title.localeCompare(c.title))) {
     const s = bookSummary(b)
-    lines.push([b.isbn, b.title, b.subtitle, b.authors, b.publisher, b.publishedYear, b.genre, b.language, b.pages, b.description, b.coverUrl, b.tags, s.totalCopies, b.readUrl].map(quote).join(','))
+    lines.push([b.isbn, b.title, b.subtitle, b.authors, b.publisher, b.publishedYear, b.genre, b.language, b.pages, b.description, b.coverUrl, b.tags, s.totalCopies, b.readUrl, b.price == null ? '' : b.price.toFixed(2), b.buyUrl].map(quote).join(','))
   }
   return '﻿' + lines.join('\r\n') + '\r\n'
 }
@@ -695,7 +705,7 @@ function importCsv(text: string, actor: UserE) {
       applyBook(b, {
         isbn, title: get('title'), subtitle: get('subtitle'), authors: get('authors'), publisher: get('publisher'),
         publishedYear: get('publishedYear') || null, genre: get('genre'), language: get('language'), pages: get('pages') || null,
-        description: get('description'), coverUrl: get('coverUrl'), tags: get('tags').split(';'), readUrl: get('readUrl'),
+        description: get('description'), coverUrl: get('coverUrl'), tags: get('tags').split(';'), readUrl: get('readUrl'), price: get('price'), buyUrl: get('buyUrl'),
       })
       s.books.push(b)
       addCopies(b, Math.max(0, Math.min(50, Number(get('copies') || 1) || 0)), null)
@@ -852,12 +862,18 @@ on('GET', '/books', (ctx) => {
     const onShelf = new Set(db().copies.filter((c) => c.status === 'AVAILABLE').map((c) => c.bookId))
     rows = rows.filter((b) => onShelf.has(b.id))
   }
+  const paid = q.get('paid')
+  if (paid && paid !== 'true' && paid !== 'false') throw badRequest("The request couldn't be read. Please check the values and try again.")
+  if (paid === 'true') rows = rows.filter((b) => b.price != null)
+  if (paid === 'false') rows = rows.filter((b) => b.price == null)
   const byTitle = (a: BookE, b: BookE) => titleOrder.compare(a.title, b.title)
   const sorts: Record<string, (a: BookE, b: BookE) => number> = {
     title: byTitle,
     newest: (a, b) => (b.publishedYear ?? -1e9) - (a.publishedYear ?? -1e9) || byTitle(a, b),
     popular: (a, b) => b.loanCount - a.loanCount || byTitle(a, b),
     rating: (a, b) => b.ratingAvg - a.ratingAvg || b.ratingCount - a.ratingCount || byTitle(a, b),
+    price: (a, b) => (a.price ?? Infinity) - (b.price ?? Infinity) || byTitle(a, b),
+    priceDesc: (a, b) => (b.price ?? -Infinity) - (a.price ?? -Infinity) || byTitle(a, b),
   }
   rows.sort(sorts[q.get('sort') ?? ''] ?? ((a, b) => b.createdAt - a.createdAt || b.id - a.id))
   return paginate(rows, q.get('page'), q.get('size'), bookSummary)

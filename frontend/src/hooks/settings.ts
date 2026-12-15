@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { settingsApi } from '../api/endpoints'
 import type { Settings } from '../api/types'
-import { formatMoney } from '../lib/format'
+import { formatMoney, formatPrice } from '../lib/format'
 
 export const DEFAULT_SETTINGS: Settings = {
   libraryName: 'Shelfwise Library',
@@ -28,4 +28,9 @@ export function useSettings(): Settings {
 export function useMoney(): (amount: number | null | undefined) => string {
   const { currency } = useSettings()
   return (amount) => formatMoney(amount, currency)
+}
+
+export function usePrice(): (amount: number) => string {
+  const { currency } = useSettings()
+  return (amount) => formatPrice(amount, currency)
 }

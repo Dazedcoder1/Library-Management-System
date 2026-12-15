@@ -9,6 +9,7 @@ import {
   Library,
   Receipt,
   Settings,
+  ShoppingBag,
   UserRound,
   Users,
   type LucideIcon,
@@ -28,9 +29,10 @@ export interface NavItem {
 }
 
 export const navItems: NavItem[] = [
-  { to: '/', label: 'Dashboard', icon: LayoutDashboard, staff: true, mobile: true },
+  { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, staff: true, mobile: true },
   { to: '/discover', label: 'Discover', icon: Compass, mobile: 'members' },
-  { to: '/catalogue', label: 'Catalogue', icon: Library, mobile: true },
+  { to: '/catalogue', label: 'Browse', icon: Library, mobile: true },
+  { to: '/paid', label: 'Paid books', icon: ShoppingBag, mobile: 'members' },
   { to: '/circulation', label: 'Circulation', icon: ArrowLeftRight, staff: true, mobile: true },
   { to: '/holds', label: 'Holds', icon: BookMarked, staff: true },
   { to: '/members', label: 'Members', icon: Users, staff: true, mobile: true },

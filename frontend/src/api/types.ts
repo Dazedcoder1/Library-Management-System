@@ -72,6 +72,8 @@ export interface BookSummary {
   ratingCount: number
   /** A free edition that opens in the reader. */
   freeOnline?: boolean
+  /** What the book costs to buy, in the library's currency. Null for books that aren't sold. */
+  price?: number | null
 }
 
 export interface Review {
@@ -140,6 +142,8 @@ export interface BookDetail extends BookSummary {
   myLoan: Loan | null
   myReview: Review | null
   readUrl: string | null
+  /** Where to buy a paid book (an https address set by the staff). */
+  buyUrl?: string | null
   readable: boolean
   favorite: boolean
   myProgress: number | null
@@ -181,6 +185,8 @@ export interface BookRequest {
   copies?: number
   shelfLocation?: string | null
   readUrl?: string | null
+  price?: number | null
+  buyUrl?: string | null
 }
 
 export type FineReason = 'OVERDUE' | 'LOST' | 'DAMAGE' | 'OTHER'

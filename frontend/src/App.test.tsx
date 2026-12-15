@@ -95,9 +95,60 @@ describe('App', () => {
     })
     renderAt('/')
     expect(await screen.findByRole('heading', { name: 'Find your next great read' })).toBeInTheDocument()
-    expect(screen.getAllByRole('link', { name: /Catalogue/ }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('link', { name: /Browse/ }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('link', { name: /Paid/ }).length).toBeGreaterThan(0)
     expect(screen.queryByRole('link', { name: 'Circulation' })).not.toBeInTheDocument()
     expect(screen.getAllByRole('link', { name: /account/i }).length).toBeGreaterThan(0)
+  })
+
+  it('shows visitors a landing page with ways in and the paid books section', async () => {
+    tokenStore.clear()
+    mockApi({
+      '/api/settings': { ...settings, allowRegistration: true },
+      '/api/books': {
+        content: [
+          {
+            id: 9,
+            isbn: null,
+            title: 'Clean Code',
+            subtitle: null,
+            authors: 'Robert C. Martin',
+            genre: 'Technology',
+            language: 'English',
+            publishedYear: 2008,
+            coverUrl: null,
+            totalCopies: 1,
+            availableCopies: 1,
+            averageRating: 0,
+            ratingCount: 0,
+            price: 899,
+          },
+        ],
+        page: 0,
+        size: 6,
+        totalElements: 1,
+        totalPages: 1,
+      },
+      '/api/books/genres': [{ genre: 'Technology', count: 1 }],
+    })
+    renderAt('/')
+    expect(await screen.findByRole('heading', { name: /Your library/ })).toBeInTheDocument()
+    expect(screen.getAllByRole('link', { name: /Join free|Create a free account/ })[0]).toHaveAttribute('href', '/register')
+    expect(screen.getAllByRole('link', { name: /Paid books/ }).some((a) => a.getAttribute('href') === '/paid')).toBe(true)
+    expect((await screen.findAllByText('₹899')).length).toBeGreaterThan(0)
+  })
+
+  it('sends staff from the home page to the dashboard', async () => {
+    tokenStore.set('t')
+    mockApi({
+      '/api/auth/me': staffUser,
+      '/api/settings': settings,
+      '/api/dashboard': dashboard,
+      '/api/notifications/unread-count': { count: 0 },
+    })
+    renderAt('/')
+    expect(await screen.findByRole('link', { name: /Atomic Habits/ })).toBeInTheDocument()
+    expect(screen.getAllByRole('link', { name: /Dashboard/ })[0]).toHaveAttribute('href', '/dashboard')
   })
 
   it('shows a book page with the hold button and the member’s loan', async () => {

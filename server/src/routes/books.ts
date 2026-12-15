@@ -16,7 +16,7 @@ const STAFF_SETTABLE = ['AVAILABLE', 'DAMAGED', 'LOST', 'WITHDRAWN']
 const COPY_STATUSES = ['AVAILABLE', 'ON_LOAN', 'ON_HOLD_SHELF', 'DAMAGED', 'LOST', 'WITHDRAWN']
 
 export const CSV_HEADER = ['isbn', 'title', 'subtitle', 'authors', 'publisher', 'publishedYear', 'genre', 'language', 'pages',
-  'description', 'coverUrl', 'tags', 'copies', 'readUrl']
+  'description', 'coverUrl', 'tags', 'copies', 'readUrl', 'price', 'buyUrl']
 
 export function bookRoutes(app: Hono<AppEnv>) {
   app.get('/api/books', async (c) => {
@@ -43,11 +43,16 @@ export function bookRoutes(app: Hono<AppEnv>) {
     if (yearTo !== null) where.push(`b.published_year <= ${add(yearTo)}`)
     if (q.available !== undefined && q.available !== '' && !['true', 'false'].includes(q.available)) throw new ApiException(400, UNREADABLE)
     if (q.available === 'true') where.push("exists (select 1 from copies c where c.book_id = b.id and c.status = 'AVAILABLE')")
+    if (q.paid !== undefined && q.paid !== '' && !['true', 'false'].includes(q.paid)) throw new ApiException(400, UNREADABLE)
+    if (q.paid === 'true') where.push('b.price is not null')
+    if (q.paid === 'false') where.push('b.price is null')
     const order = {
       title: 'b.title asc',
       newest: 'b.published_year desc nulls last, b.title asc',
       popular: 'b.loan_count desc, b.title asc',
       rating: 'b.rating_avg desc, b.rating_count desc, b.title asc',
+      price: 'b.price asc nulls last, b.title asc',
+      priceDesc: 'b.price desc nulls last, b.title asc',
     }[q.sort ?? ''] ?? 'b.created_at desc, b.id desc'
     const pageNo = Math.max(intParam(q.page, 0), 0)
     const size = clamp(intParam(q.size, 24))
@@ -191,7 +196,8 @@ export function bookRoutes(app: Hono<AppEnv>) {
     let out = CSV_HEADER.join(',') + '\r\n'
     for (const b of rows) {
       const cells = [b.isbn, b.title, b.subtitle, b.authors, b.publisher, b.published_year?.toString() ?? '', b.genre, b.language,
-        b.pages?.toString() ?? '', b.description, b.cover_url, b.tags, String(Number(b.copy_count)), b.read_url]
+        b.pages?.toString() ?? '', b.description, b.cover_url, b.tags, String(Number(b.copy_count)), b.read_url,
+        b.price === null ? '' : Number(b.price).toFixed(2), b.buy_url]
       out += cells.map(quote).join(',') + '\r\n'
     }
     return c.body('﻿' + out, 200, {
@@ -249,6 +255,7 @@ export function bookRoutes(app: Hono<AppEnv>) {
             publishedYear: ints[0], genre: get('genre'), language: get('language'), pages: ints[1],
             description: get('description'), coverUrl: get('coverurl'), tags: tags === null ? null : tags.split(';'),
             copies: ints[2] ?? 1, shelfLocation: null, readUrl: get('readurl'),
+            price: get('price'), buyUrl: get('buyurl'),
           })
           input = readBook(v)
           v.done()

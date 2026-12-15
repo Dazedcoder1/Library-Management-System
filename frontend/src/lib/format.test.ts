@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { daysUntil, formatDate, formatMoney, formatRelative, initials, titleCase } from './format'
+import { daysUntil, formatDate, formatMoney, formatPrice, formatRelative, initials, titleCase } from './format'
 
 describe('formatMoney', () => {
   it('formats in the library currency', () => {
@@ -14,6 +14,14 @@ describe('formatMoney', () => {
 
   it('falls back to a plain number for an unknown currency code', () => {
     expect(formatMoney(10, 'NOT-A-CODE', 'en-US')).toBe('10.00')
+  })
+})
+
+describe('formatPrice', () => {
+  it('drops decimals from whole prices only', () => {
+    expect(formatPrice(499, 'INR', 'en-IN')).toBe('₹499')
+    expect(formatPrice(299.5, 'INR', 'en-IN')).toBe('₹299.50')
+    expect(formatPrice(1299, 'USD', 'en-US')).toBe('$1,299')
   })
 })
 

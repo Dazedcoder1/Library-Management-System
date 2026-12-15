@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { BookOpen, ChevronDown, LogIn, LogOut, Megaphone, Menu, Monitor, Moon, Search, Sun, UserRound, X } from 'lucide-react'
+import { BookHeart, BookOpen, ChevronDown, LogIn, LogOut, Megaphone, Menu, Monitor, Moon, Search, Sun, UserRound, X } from 'lucide-react'
 import { useAuth } from '../hooks/auth'
 import { useSettings } from '../hooks/settings'
 import { useTheme, type ThemeChoice } from '../hooks/theme'
@@ -22,10 +22,13 @@ function useVisibleNav(): NavItem[] {
   })
 }
 
-function Brand() {
+export function Brand() {
   const { libraryName } = useSettings()
   return (
-    <Link to="/" className="flex items-center gap-2.5 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+    <Link
+      to="/"
+      className="flex items-center gap-2.5 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+    >
       <span className="flex size-9 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-md shadow-indigo-500/30">
         <BookOpen className="size-5" />
       </span>
@@ -34,6 +37,46 @@ function Brand() {
         <span className="block truncate text-[11px] text-slate-500 dark:text-slate-400">{libraryName}</span>
       </span>
     </Link>
+  )
+}
+
+/** Readers' links across the top of the page; account pages live in the account menu. */
+function TopNav() {
+  const items = useVisibleNav().filter((n) => !['/account', '/notifications'].includes(n.to))
+  return (
+    <nav className="hidden items-center gap-0.5 lg:flex" aria-label="Main">
+      {items.map((item) => (
+        <NavLink
+          key={item.to}
+          to={item.to}
+          className={({ isActive }) =>
+            cn(
+              'relative flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500',
+              isActive
+                ? 'text-indigo-700 after:absolute after:inset-x-3 after:-bottom-[13px] after:h-0.5 after:rounded-full after:bg-indigo-600 dark:text-indigo-200 dark:after:bg-indigo-400'
+                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/70 dark:hover:text-white',
+            )
+          }
+        >
+          <item.icon className="size-4" />
+          {item.label}
+        </NavLink>
+      ))}
+    </nav>
+  )
+}
+
+function Footer() {
+  const { libraryName } = useSettings()
+  return (
+    <footer className="border-t border-slate-200 dark:border-slate-800">
+      <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 px-4 py-6 text-xs text-slate-500 sm:flex-row sm:px-6 lg:px-8 dark:text-slate-400">
+        <p>
+          © {new Date().getFullYear()} {libraryName} · Shelfwise
+        </p>
+        <p>Free books come from Project Gutenberg and are in the public domain.</p>
+      </div>
+    </footer>
   )
 }
 
@@ -70,7 +113,7 @@ const themeOptions: { value: ThemeChoice; label: string; icon: typeof Sun }[] = 
   { value: 'system', label: 'System', icon: Monitor },
 ]
 
-function ThemeToggle() {
+export function ThemeToggle() {
   const { theme, setTheme, resolved } = useTheme()
   const next: ThemeChoice = theme === 'light' ? 'dark' : theme === 'dark' ? 'system' : 'light'
   const Icon = theme === 'system' ? Monitor : resolved === 'dark' ? Moon : Sun
@@ -87,7 +130,7 @@ function ThemeToggle() {
   )
 }
 
-function UserMenu() {
+function UserMenu({ compact = false }: { compact?: boolean }) {
   const { user, logout } = useAuth()
   const { theme, setTheme } = useTheme()
   const navigate = useNavigate()
@@ -124,11 +167,11 @@ function UserMenu() {
         className="flex items-center gap-2 rounded-lg p-1 pr-2 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:hover:bg-slate-800"
       >
         <Avatar name={user.fullName} className="size-8" />
-        <span className="hidden text-left leading-tight md:block">
+        <span className={cn('hidden text-left leading-tight', compact ? 'xl:block' : 'md:block')}>
           <span className="block max-w-32 truncate text-sm font-medium text-slate-800 dark:text-slate-100">{user.fullName}</span>
           <span className="block text-[11px] text-slate-500 dark:text-slate-400">{titleCase(user.role)}</span>
         </span>
-        <ChevronDown className="hidden size-4 text-slate-400 md:block" />
+        <ChevronDown className={cn('hidden size-4 text-slate-400', compact ? 'xl:block' : 'md:block')} />
       </button>
       {open && (
         <div className="absolute right-0 z-50 mt-2 w-64 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl dark:border-slate-800 dark:bg-slate-900">
@@ -143,6 +186,13 @@ function UserMenu() {
             className="flex items-center gap-2 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
           >
             <UserRound className="size-4" /> My account
+          </Link>
+          <Link
+            to="/shelf"
+            onClick={() => setOpen(false)}
+            className="flex items-center gap-2 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            <BookHeart className="size-4" /> My shelf
           </Link>
           <div className="px-4 py-2">
             <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-slate-400">Theme</p>
@@ -211,7 +261,9 @@ export function Layout() {
   const [drawer, setDrawer] = useState(false)
   const [palette, setPalette] = useState(false)
   const location = useLocation()
-  const mobileItems = useVisibleNav().filter((n) => n.mobile === true || (n.mobile === 'members' && !isStaff)).slice(0, 5)
+  const mobileItems = useVisibleNav()
+    .filter((n) => n.mobile === true || (n.mobile === 'members' && !isStaff))
+    .slice(0, 5)
 
   useEffect(() => setDrawer(false), [location.pathname])
 
@@ -227,17 +279,21 @@ export function Layout() {
   }, [])
 
   const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
+  // Members and visitors get a simple bar across the top; staff keep the sidebar with their tools.
+  const topNav = !isStaff
 
   return (
     <div className="min-h-dvh bg-slate-50 dark:bg-slate-950">
       {/* Desktop sidebar */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-slate-200 bg-white px-4 py-5 lg:flex dark:border-slate-800 dark:bg-slate-900">
-        <Brand />
-        <div className="mt-8 flex-1 overflow-y-auto">
-          <SideNav />
-        </div>
-        <p className="px-3 text-[11px] text-slate-400">Shelfwise · Library management</p>
-      </aside>
+      {!topNav && (
+        <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-slate-200 bg-white px-4 py-5 lg:flex dark:border-slate-800 dark:bg-slate-900">
+          <Brand />
+          <div className="mt-8 flex-1 overflow-y-auto">
+            <SideNav />
+          </div>
+          <p className="px-3 text-[11px] text-slate-400">Shelfwise · Library management</p>
+        </aside>
+      )}
 
       {/* Mobile drawer */}
       {drawer && (
@@ -262,41 +318,66 @@ export function Layout() {
         </div>
       )}
 
-      <div className="lg:pl-64">
-        <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-slate-200 bg-white/80 px-4 backdrop-blur-md sm:px-6 dark:border-slate-800 dark:bg-slate-950/80">
-          <button
-            type="button"
-            onClick={() => setDrawer(true)}
-            className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 lg:hidden dark:hover:bg-slate-800"
-            aria-label="Open menu"
-          >
-            <Menu className="size-5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setPalette(true)}
-            className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 text-left text-sm text-slate-400 transition hover:border-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 sm:max-w-md dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700"
-            aria-label="Search"
-          >
-            <Search className="size-4 shrink-0" />
-            <span className="truncate">Search books{user && user.role !== 'MEMBER' ? ', members' : ''}…</span>
-            <kbd className="ml-auto hidden rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-400 sm:block dark:border-slate-700 dark:bg-slate-800">
-              {isMac ? '⌘' : 'Ctrl'} K
-            </kbd>
-          </button>
-          <div className="ml-auto flex items-center gap-1">
-            <ThemeToggle />
-            {user && <NotificationsBell />}
-            <UserMenu />
+      <div className={cn('flex min-h-dvh flex-col', !topNav && 'lg:pl-64')}>
+        <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/80 backdrop-blur-md dark:border-slate-800 dark:bg-slate-950/80">
+          <div className={cn('flex h-16 items-center gap-3 px-4 sm:px-6', topNav && 'mx-auto max-w-7xl lg:px-8')}>
+            <button
+              type="button"
+              onClick={() => setDrawer(true)}
+              className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 lg:hidden dark:hover:bg-slate-800"
+              aria-label="Open menu"
+            >
+              <Menu className="size-5" />
+            </button>
+            {topNav && (
+              <>
+                <div className="hidden shrink-0 sm:block">
+                  <Brand />
+                </div>
+                <TopNav />
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => setPalette(true)}
+              className={cn(
+                'flex h-10 min-w-0 flex-1 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 text-left text-sm text-slate-400 transition hover:border-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 sm:max-w-md dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700',
+                topNav && 'lg:ml-auto lg:w-10 lg:flex-none lg:justify-center lg:px-0 xl:w-72 xl:justify-start xl:px-3',
+              )}
+              aria-label="Search"
+            >
+              <Search className="size-4 shrink-0" />
+              <span className={cn('truncate', topNav && 'lg:hidden xl:inline')}>
+                Search books{user && user.role !== 'MEMBER' ? ', members' : ''}…
+              </span>
+              <kbd
+                className={cn(
+                  'ml-auto hidden rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-400 sm:block dark:border-slate-700 dark:bg-slate-800',
+                  topNav && 'lg:hidden xl:block',
+                )}
+              >
+                {isMac ? '⌘' : 'Ctrl'} K
+              </kbd>
+            </button>
+            <div className="ml-auto flex items-center gap-1">
+              <ThemeToggle />
+              {user && <NotificationsBell />}
+              <UserMenu compact={topNav} />
+            </div>
           </div>
         </header>
 
         <Announcement />
-        <main className="mx-auto w-full max-w-7xl px-4 pb-28 pt-6 sm:px-6 lg:px-8 lg:pb-12">
+        <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-28 pt-6 sm:px-6 lg:px-8 lg:pb-12">
           <div key={location.pathname} className="animate-page-in">
             <Outlet />
           </div>
         </main>
+        {topNav && (
+          <div className="pb-20 lg:pb-0">
+            <Footer />
+          </div>
+        )}
       </div>
 
       {/* Phone bottom bar */}
@@ -318,7 +399,7 @@ export function Layout() {
               }
             >
               <item.icon className="size-5" />
-              {item.label.replace('My account', 'Account')}
+              {item.label.replace('My account', 'Account').replace('Paid books', 'Paid')}
             </NavLink>
           ))}
         </nav>
