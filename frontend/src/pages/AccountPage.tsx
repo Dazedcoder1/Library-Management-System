@@ -1,3 +1,4 @@
+import { code128Path } from '../lib/code128'
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
@@ -102,6 +103,23 @@ function PasswordCard() {
 
 type Tab = 'loans' | 'holds' | 'fines' | 'history'
 
+/** The card number as a barcode, so the desk can scan it from a phone instead of typing. */
+function CardBarcode({ value }: { value: string }) {
+  let bars: { d: string; width: number }
+  try {
+    bars = code128Path(value)
+  } catch {
+    return null
+  }
+  return (
+    <div className="relative mt-4 rounded-lg bg-white px-3 py-2">
+      <svg viewBox={`0 0 ${bars.width} 40`} className="h-14 w-full" role="img" aria-label={`Barcode for card ${value}`} preserveAspectRatio="none">
+        <path d={bars.d} fill="#0f172a" />
+      </svg>
+    </div>
+  )
+}
+
 export default function AccountPage() {
   const { user } = useAuth()
   const money = useMoney()
@@ -205,6 +223,7 @@ export default function AccountPage() {
               </div>
               <p className="text-right text-[11px] text-indigo-100">Since {formatDate(user.createdAt)}</p>
             </div>
+            <CardBarcode value={user.cardNumber} />
           </div>
           <ProfileCard />
           <PasswordCard />

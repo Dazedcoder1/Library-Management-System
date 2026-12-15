@@ -1,3 +1,4 @@
+import { ScanButton } from '../components/ScanButton'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -96,14 +97,15 @@ export default function BookEditorPage() {
   const set = (k: keyof FormState) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }))
 
-  const fetchDetails = async () => {
-    if (!form.isbn.trim()) {
+  const fetchDetails = async (scanned?: string) => {
+    const isbn = scanned ?? form.isbn
+    if (!isbn.trim()) {
       setErrors({ isbn: 'Enter an ISBN first' })
       return
     }
     setLooking(true)
     try {
-      const data = await lookupIsbn(form.isbn)
+      const data = await lookupIsbn(isbn)
       if (!data) {
         toast.info('Open Library has no record for that ISBN.')
         return
@@ -204,9 +206,21 @@ export default function BookEditorPage() {
         <Card className="space-y-5 p-5 sm:p-6">
           <div className="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
             <Field label="ISBN" error={errors.isbn} hint="10 or 13 digits">
-              {(fid) => <Input id={fid} value={form.isbn} onChange={set('isbn')} inputMode="numeric" placeholder="9780143127550" />}
+              {(fid) => (
+                <div className="flex gap-2">
+                  <Input id={fid} value={form.isbn} onChange={set('isbn')} inputMode="numeric" placeholder="9780143127550" />
+                  <ScanButton
+                    label="Scan the book's barcode"
+                    onScan={(code) => {
+                      const isbn = code.replace(/[^0-9Xx]/g, '')
+                      setForm((f) => ({ ...f, isbn }))
+                      void fetchDetails(isbn)
+                    }}
+                  />
+                </div>
+              )}
             </Field>
-            <Button variant="secondary" onClick={fetchDetails} loading={looking} className="sm:mb-[22px]">
+            <Button variant="secondary" onClick={() => fetchDetails()} loading={looking} className="sm:mb-[22px]">
               <Sparkles className="size-4" /> Fetch details
             </Button>
           </div>

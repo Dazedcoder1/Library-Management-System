@@ -20,6 +20,7 @@
   --animate-drift-slow: drift 18s ease-in-out infinite alternate-reverse;
   --animate-heart-pop: heart-pop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
   --animate-shimmer: shimmer 1.6s linear infinite;
+  --animate-scan-line: scan-line 1.6s ease-in-out infinite alternate;
 
   @keyframes fade-up {
     from { opacity: 0; transform: translateY(14px); }
@@ -69,6 +70,10 @@
     0% { transform: scale(1); }
     40% { transform: scale(1.45); }
     100% { transform: scale(1); }
+  }
+  @keyframes scan-line {
+    from { transform: translateY(0); }
+    to { transform: translateY(5.8rem); }
   }
   @keyframes shimmer {
     from { background-position: 200% 0; }

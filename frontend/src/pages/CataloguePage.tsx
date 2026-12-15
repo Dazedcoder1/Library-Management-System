@@ -1,3 +1,4 @@
+import { ScanButton } from '../components/ScanButton'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -421,6 +422,7 @@ export function CataloguePage() {
           />
         </div>
         <div className="flex items-center gap-2">
+          <ScanButton label="Scan a book's barcode to find it" onScan={(code) => setSearch(code.replace(/[^0-9A-Za-z-]/g, ''))} />
           <Button variant="outline" className="lg:hidden" onClick={() => setShowFilters((s) => !s)} aria-expanded={showFilters}>
             <SlidersHorizontal className="size-4" /> Filters
             {activeFilters.length > 0 && <Badge tone="indigo">{activeFilters.length}</Badge>}
