@@ -1,10 +1,19 @@
 /**
  * Turns a Project Gutenberg plain-text book into typeset blocks for the reader:
  * real italics instead of _underscores_, curly quotes and dashes, centred title
- * pages, scene breaks and illustration captions.
+ * pages, scene breaks, and illustrations with their captions.
  */
 
-export type BlockKind = 'heading' | 'prose' | 'verse' | 'center' | 'break' | 'figure'
+export type BlockKind = 'heading' | 'prose' | 'verse' | 'center' | 'break' | 'figure' | 'picture'
+
+/** A picture from the book's illustrated edition, with a little of the text around it. */
+export interface Picture {
+  src: string
+  alt: string
+  caption: string | null
+  before: string
+  after: string
+}
 
 export interface Block {
   kind: BlockKind
@@ -13,6 +22,9 @@ export interface Block {
   offset: number
   /** The first paragraph after a heading, which gets a drop cap. */
   lead?: boolean
+  /** A picture's address and alternative text; its caption is the block's text. */
+  src?: string
+  alt?: string
 }
 
 export interface Section {
@@ -67,14 +79,103 @@ function blockFrom(raw: string, offset: number, front = false): Block | null {
   return { kind: 'prose', text: tidy(flat), offset }
 }
 
-/** Splits a book into typeset blocks. */
-export function parseBook(text: string): Block[] {
-  const blocks: Block[] = []
+/** Only letters and digits, lower-cased, with where each one is in the original text. */
+function letters(s: string): { flat: string; at: number[] } {
+  let flat = ''
+  const at: number[] = []
+  for (const m of s.matchAll(/[\p{L}\p{N}]+/gu)) {
+    const word = m[0].toLowerCase()
+    // Lower-casing can change a word's length; keep the positions in step with the letters.
+    for (let i = 0; i < word.length; i++) at.push(m.index! + Math.min(i, m[0].length - 1))
+    flat += word
+  }
+  return { flat, at }
+}
+
+/** Long enough to be found in only one place. */
+const ANCHOR = 48
+const MIN_ANCHOR = 16
+const PICTURE_SRC = /^https:\/\/www\.gutenberg\.org\/cache\/epub\/\d+\/[\w./-]+$/
+
+/**
+ * Which chunk of the text each picture goes before. A picture's place is found from the text printed after it in
+ * the illustrated edition, or else the text before it; pictures stay in the book's order.
+ */
+function placePictures(text: string, starts: number[], pictures: Picture[]): Map<number, Picture[]> {
+  const out = new Map<number, Picture[]>()
+  if (!pictures.length) return out
+  const { flat, at } = letters(text)
+  const chunkOf = (pos: number) => {
+    let lo = 0
+    let hi = starts.length - 1
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1
+      if (starts[mid] <= pos) lo = mid
+      else hi = mid - 1
+    }
+    return lo
+  }
+  let cursor = 0
+  for (const p of pictures) {
+    if (!PICTURE_SRC.test(p.src) || p.src.includes('..')) continue
+    const after = letters(p.after).flat
+    const tries: [string, 'after' | 'before'][] = [[after.slice(0, ANCHOR), 'after']]
+    // The caption may be printed only in the illustrated edition; then the story goes on after it.
+    const caption = p.caption ? letters(p.caption).flat : ''
+    if (caption && after.startsWith(caption)) tries.push([after.slice(caption.length, caption.length + ANCHOR), 'after'])
+    tries.push([letters(p.before).flat.slice(-ANCHOR), 'before'])
+    let chunk = -1
+    for (const [anchor, side] of tries) {
+      if (anchor.length < MIN_ANCHOR) continue
+      const i = flat.indexOf(anchor, cursor)
+      if (i < 0) continue
+      cursor = i
+      chunk = side === 'after' ? chunkOf(at[i]) : Math.min(starts.length - 1, chunkOf(at[i + anchor.length - 1]) + 1)
+      break
+    }
+    if (chunk < 0) continue
+    const list = out.get(chunk) ?? []
+    list.push(p)
+    out.set(chunk, list)
+  }
+  return out
+}
+
+const isMark = (raw: string) => FIGURE.test(raw.replace(/\s+/g, ' ').trim())
+
+/** Splits a book into typeset blocks, with its pictures (when there are any) in their places. */
+export function parseBook(text: string, pictures: Picture[] = []): Block[] {
+  const chunks: { raw: string; offset: number }[] = []
   const re = /\n[ \t]*\n\s*/g
   let at = 0
+  for (let m = re.exec(text); m; m = re.exec(text)) {
+    chunks.push({ raw: text.slice(at, m.index), offset: at })
+    at = m.index + m[0].length
+  }
+  chunks.push({ raw: text.slice(at), offset: at })
+
+  const placed = placePictures(text, chunks.map((c) => c.offset), pictures)
+  // A picture that lands just after an [Illustration] mark belongs to that mark, which holds its caption.
+  for (const [i, list] of [...placed]) {
+    if (i > 0 && !placed.has(i - 1) && isMark(chunks[i - 1].raw)) {
+      placed.delete(i)
+      placed.set(i - 1, list)
+    }
+  }
+
+  const blocks: Block[] = []
   let afterHeading = true
   let seenHeading = false
-  const push = (raw: string, offset: number) => {
+  chunks.forEach(({ raw, offset }, i) => {
+    const here = placed.get(i)
+    if (here) {
+      const mark = isMark(raw) ? FIGURE.exec(raw.replace(/\s+/g, ' ').trim())![1]?.trim() : undefined
+      here.forEach((p, k) => {
+        const caption = k === here.length - 1 && mark ? mark : p.caption
+        blocks.push({ kind: 'picture', text: caption ? tidy(caption) : '', offset, src: p.src, alt: p.alt || caption || 'Illustration' })
+      })
+      if (isMark(raw)) return
+    }
     const b = blockFrom(raw, offset, !seenHeading && offset < 8000)
     if (!b) return
     if (b.kind === 'heading') afterHeading = seenHeading = true
@@ -83,12 +184,7 @@ export function parseBook(text: string): Block[] {
       afterHeading = false
     } else if (b.kind === 'prose' || b.kind === 'verse') afterHeading = false
     blocks.push(b)
-  }
-  for (let m = re.exec(text); m; m = re.exec(text)) {
-    push(text.slice(at, m.index), at)
-    at = m.index + m[0].length
-  }
-  push(text.slice(at), at)
+  })
   return blocks
 }
 
@@ -103,7 +199,8 @@ export function sections(blocks: Block[], maxChars = 30_000): Section[] {
       out.push(current)
     }
     current.blocks.push(b)
-    current.chars += b.text.length + 60
+    // A picture fills much of a page.
+    current.chars += b.text.length + (b.kind === 'picture' ? 1400 : 60)
   }
   return out.length ? out : [{ start: 0, blocks: [], chars: 0 }]
 }
@@ -120,7 +217,7 @@ export function sectionAt(list: Section[], offset: number): number {
   return lo
 }
 
-const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
 /** A chapter title for the contents list and running heads: "CHAPTER I." reads "Chapter I". */
 export function chapterLabel(title: string): string {
@@ -162,6 +259,12 @@ export function sectionHtml(section: Section): string {
           return `<p class="b"${o} aria-hidden="true">⁂</p>`
         case 'figure':
           return `<p class="f"${o}>${inline(b.text)}</p>`
+        case 'picture':
+          return (
+            `<figure class="fi"${o}><img src="${escape(b.src ?? '')}" alt="${escape(b.alt ?? '')}" loading="lazy" decoding="async">` +
+            (b.text ? `<figcaption>${inline(b.text)}</figcaption>` : '') +
+            '</figure>'
+          )
         default:
           return `<p${b.lead ? ' class="l"' : ''}${o}>${inline(b.text)}</p>`
       }

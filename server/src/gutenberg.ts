@@ -6,6 +6,8 @@ export interface GutenbergClient {
   fetchText(id: number): Promise<string | null>
   /** The catalogue record (pgNNN.rdf), or null when there is no such book. */
   fetchRdf(id: number): Promise<string | null>
+  /** The HTML edition with its pictures, or null when Project Gutenberg has none. */
+  fetchHtml(id: number): Promise<string | null>
 }
 
 const MAX_BYTES = 12 * 1024 * 1024
@@ -28,6 +30,10 @@ export class HttpGutenbergClient implements GutenbergClient {
 
   fetchRdf(id: number) {
     return this.get(`https://www.gutenberg.org/cache/epub/${id}/pg${id}.rdf`)
+  }
+
+  fetchHtml(id: number) {
+    return this.get(`https://www.gutenberg.org/cache/epub/${id}/pg${id}-images.html`)
   }
 
   private async get(start: string): Promise<string | null> {

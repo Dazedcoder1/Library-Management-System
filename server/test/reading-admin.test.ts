@@ -45,9 +45,41 @@ describe('reading and the admin portal', () => {
     expect(text.text).not.toContain('Licence')
     expect(text.chapters.map((c: { title: string }) => c.title)).toEqual(['CHAPTER I.', 'CHAPTER II.'])
 
+    expect(text.illustrations).toEqual([])
+
     clearTextCache()
     ok(await lib.get(`/books/${book.id}/text`))
     expect(lib.gutenberg.textCalls).toBe(1)
+    expect(lib.gutenberg.htmlCalls).toBe(1)
+  })
+
+  it("shows the pictures from the book's HTML edition, looking them up once", async () => {
+    lib.gutenberg.texts.set(4343, TEXT)
+    lib.gutenberg.htmls.set(4343, `<body>*** START OF THE PROJECT GUTENBERG EBOOK A LITTLE TALE ***
+      <h2>CHAPTER I.</h2><div class="figcenter"><img src="images/i001.jpg" alt="A reader"><p>The reader at home</p></div>
+      <p>Once upon a time</p>*** END OF THE PROJECT GUTENBERG EBOOK A LITTLE TALE ***</body>`)
+    const book = await freeBook(4343)
+    const text = ok(await lib.get(`/books/${book.id}/text`))
+    expect(text.illustrations).toEqual([{
+      src: 'https://www.gutenberg.org/cache/epub/4343/images/i001.jpg', alt: 'A reader', caption: 'The reader at home',
+      before: 'CHAPTER I.', after: 'The reader at home Once upon a time',
+    }])
+    clearTextCache()
+    expect(ok(await lib.get(`/books/${book.id}/text`)).illustrations).toHaveLength(1)
+    expect(lib.gutenberg.htmlCalls).toBe(1)
+  })
+
+  it("opens a book even when its pictures can't be looked up, and tries again next time", async () => {
+    lib.gutenberg.texts.set(4444, TEXT)
+    const book = await freeBook(4444)
+    const real = lib.gutenberg.fetchHtml.bind(lib.gutenberg)
+    lib.gutenberg.fetchHtml = async () => {
+      throw new Error('down')
+    }
+    expect(ok(await lib.get(`/books/${book.id}/text`)).illustrations).toEqual([])
+    lib.gutenberg.fetchHtml = real
+    lib.gutenberg.htmls.set(4444, '<body><p>x</p><img src="images/a.png"><p>y</p></body>')
+    expect(ok(await lib.get(`/books/${book.id}/text`)).illustrations).toHaveLength(1)
   })
 
   it('stores the texts of many books ahead of time, in the background', async () => {

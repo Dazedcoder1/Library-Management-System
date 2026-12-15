@@ -274,6 +274,16 @@ export interface Chapter {
   offset: number
 }
 
+export interface Illustration {
+  /** The picture on www.gutenberg.org. */
+  src: string
+  alt: string
+  caption: string | null
+  /** Text just before and just after the picture, used to find its place in the text. */
+  before: string
+  after: string
+}
+
 export interface BookText {
   bookId: number
   title: string
@@ -281,6 +291,7 @@ export interface BookText {
   text: string
   chapters: Chapter[]
   sourceUrl: string
+  illustrations: Illustration[]
 }
 
 export interface Reading {
