@@ -1,6 +1,7 @@
-# Backend
-backend/target/
-backend/data/
+# Server
+server/node_modules/
+server/dist/
+.neon
 
 # Frontend
 frontend/node_modules/

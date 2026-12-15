@@ -1,7 +1,7 @@
 name: Website
 
 # Publishes the website to the gh-pages branch, which GitHub Pages serves. Runs on every push to main.
-# With the repository variable API_URL set to the server's address (for example https://shelfwise.onrender.com),
+# With the repository variable API_URL set to the server's address (the address `neon deploy` prints for the api function),
 # it builds the real app, which signs people in and keeps everything on that server.
 # Without it, it builds the browser-only demo (sample data, no server).
 on:

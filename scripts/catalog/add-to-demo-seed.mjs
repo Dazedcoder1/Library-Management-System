@@ -3,7 +3,7 @@
 //
 //   node scripts/catalog/add-to-demo-seed.mjs
 //
-// Reads backend/src/main/resources/catalog/gutenberg-books.json (a JSON array, one book per line) and
+// Reads server/catalog/gutenberg-books.json (a JSON array, one book per line) and
 // rewrites frontend/src/demo/seed.json. Books added by an earlier run are replaced, so it is safe
 // to run again after the catalogue changes. Times are stored as offsets from "now" in milliseconds,
 // like the rest of the seed.
@@ -12,7 +12,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
-const catalogPath = resolve(root, 'backend/src/main/resources/catalog/gutenberg-books.json')
+const catalogPath = resolve(root, 'server/catalog/gutenberg-books.json')
 const seedPath = resolve(root, 'frontend/src/demo/seed.json')
 const DAY = 86_400_000
 const PUBLISHER = 'Project Gutenberg'

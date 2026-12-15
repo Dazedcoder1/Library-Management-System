@@ -1,4 +1,4 @@
-// Builds backend/src/main/resources/catalog/gutenberg-books.json: about 1000 public-domain English books
+// Builds server/catalog/gutenberg-books.json: about 1000 public-domain English books
 // from Project Gutenberg, spread across the library's genres and picked by download count.
 //
 // Metadata comes from Project Gutenberg's own catalogue in RDF form
@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url'
 
 const TARGET = Number(process.argv[2] ?? 1000)
 const RDF_DIR = process.argv[3] ?? 'rdf'
-const OUT = resolve(dirname(fileURLToPath(import.meta.url)), '../../backend/src/main/resources/catalog/gutenberg-books.json')
+const OUT = resolve(dirname(fileURLToPath(import.meta.url)), '../../server/catalog/gutenberg-books.json')
 // Genre, its share of the catalogue, and Gutendex topic searches (they match subjects and bookshelves).
 // Specific genres come first, so a book lands in the most specific genre that claims it.
 const GENRES = [

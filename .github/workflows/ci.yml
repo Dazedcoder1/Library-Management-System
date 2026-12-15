@@ -6,19 +6,37 @@ on:
   pull_request:
 
 jobs:
-  backend:
+  server:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: backend
+        working-directory: server
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: shelf
+          POSTGRES_PASSWORD: shelf
+          POSTGRES_DB: shelfwise
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U shelf" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-node@v4
         with:
-          distribution: temurin
-          java-version: 21
-          cache: maven
-      - run: ./mvnw -B test
+          node-version: 24
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - name: Tests (in-memory Postgres)
+        run: npm test
+      - name: Tests (real Postgres, as on Neon)
+        run: npm test
+        env:
+          TEST_DATABASE_URL: postgres://shelf:shelf@localhost:5432/shelfwise
+      - run: npm run build
 
   frontend:
     runs-on: ubuntu-latest

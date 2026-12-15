@@ -4,7 +4,7 @@ Shelfwise runs a small library end to end. It has a searchable catalogue with co
 
 It replaces the original console app, which kept data in plain text files and ran as a menu in the terminal, with a web app backed by a real database.
 
-**Website:** [dazedcoder1.github.io/Library-Management-System](https://dazedcoder1.github.io/Library-Management-System/). Until the server is running (see [Deploy](#deploy)), the website is a demo that runs in your browser with sample data. Once the repository variable `API_URL` points at the server, the same address becomes the real library, with real accounts kept on the server.
+**Website:** [dazedcoder1.github.io/Library-Management-System](https://dazedcoder1.github.io/Library-Management-System/). Until the server is running on Neon (see [Deploy on Neon](#deploy-on-neon)), the website is a demo that runs in your browser with sample data. Once the repository variable `API_URL` points at the server, the same address becomes the real library, with real accounts kept on the server.
 
 ## Features
 
@@ -42,38 +42,38 @@ It replaces the original console app, which kept data in plain text files and ra
 - Settings: lending rules, an announcement shown at the top of every page, and switches for sign-ups and online reading.
 
 **Under the hood**
-- Background jobs send due-soon and overdue reminders and expire holds that weren't collected in time.
+- A schedule on Neon runs every 15 minutes to send due-soon and overdue reminders and expire holds that weren't collected in time.
 - Token-based sign-in, hashed passwords, and role checks on every endpoint. CSV exports are guarded against spreadsheet formula injection.
-- Interactive API docs at `/swagger-ui.html`.
-- Uploaded covers and book files go to an S3 bucket when one is set (AWS S3, Cloudflare R2, MinIO, Supabase Storage or any S3-compatible store), or to a folder on the server otherwise. Downloads use links that stop working after 15 minutes.
+- Uploaded covers and book files go to Neon's object storage, or to an S3 bucket of your own when one is set (AWS S3, Cloudflare R2, MinIO or any S3-compatible store). Downloads use links that stop working after 15 minutes.
 - Book texts are fetched from Project Gutenberg the first time someone opens a book, then stored compressed in the library's own database, so later reads don't depend on Project Gutenberg.
 - Gentle animations throughout (page transitions, sections that fade in as you scroll, page turns in the reader), switched off for people who ask their device for reduced motion.
-- 46 backend tests and 43 frontend tests, run on every push by GitHub Actions.
+- 46 server tests, run against both an in-memory Postgres and a real one, and 43 website tests, run on every push by GitHub Actions.
 
 ## Tech stack
 
 | Part | Built with |
 | --- | --- |
-| Backend | Java 21, Spring Boot 3.5, Spring Security (JWT), Spring Data JPA, Flyway |
-| Database | H2 for local use (no setup), PostgreSQL for production |
-| Frontend | React 19, TypeScript, Vite, Tailwind CSS 4, TanStack Query, Recharts |
-| Tests | JUnit 5, MockMvc, Vitest, Testing Library |
-| Delivery | One runnable jar, a Docker image, and Docker Compose with PostgreSQL |
+| Server | TypeScript, [Hono](https://hono.dev), node-postgres, run as a [Neon Function](https://neon.com/docs) (Node.js 24) |
+| Database | Neon Postgres |
+| File storage | Neon object storage (S3-compatible) |
+| Website | React 19, TypeScript, Vite, Tailwind CSS 4, TanStack Query, Recharts, hosted on GitHub Pages |
+| Tests | Vitest, PGlite (Postgres in memory), Testing Library |
 
-## Quick start
+Everything runs on Neon: the database, the API, the file bucket and the 15-minute housekeeping schedule are all declared in `server/neon.ts`. The website is static and lives on GitHub Pages.
 
-You need **Java 21** and **Node.js 20 or newer**.
+## Run it on your computer
 
-### Run for development
+You need **Node.js 22 or newer** and a Postgres database: a Neon branch, or Postgres on your computer.
 
-Start the API. It uses a local H2 database in `backend/data` and fills it with demo data on the first run (set `APP_SEED_DEMO=false` to start a real library instead).
+Start the API on http://localhost:8080:
 
 ```bash
-cd backend
-./mvnw spring-boot:run
+cd server
+npm install
+DATABASE_URL="postgresql://user:password@host/dbname" npm run dev
 ```
 
-In a second terminal, start the web app:
+The first start creates the tables and adds the free books. In a second terminal, start the website:
 
 ```bash
 cd frontend
@@ -81,127 +81,107 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173. The dev server passes `/api` calls to the backend on port 8080.
+Open http://localhost:5173. The dev server passes `/api` calls to the API on port 8080. Without a bucket set, uploaded files are kept in memory until the API stops.
 
-### Run as a single app
+To try the website alone, with sample data and no server, run `npx vite --mode demo` in `frontend`.
 
-Build the web app first, so that it gets bundled into the jar:
+## Setting up the library
 
-```bash
-cd frontend && npm install && npm run build
-cd ../backend && ./mvnw package
-java -jar target/shelfwise-2.0.0.jar
-```
+A new library has no accounts and no sample data, only the free books, each one an online edition that opens in the reader. The first time anyone opens the website it shows **Set up your library**: enter the library's name, your name, your email and a password (at least 8 characters). That becomes the admin account and you're signed in. The page then closes for good, and you add librarians from the Admin portal while members sign up themselves.
 
-Open http://localhost:8080.
+## Deploy on Neon
 
-### Run with Docker and PostgreSQL
+You need a [Neon](https://neon.com) account (the free plan is enough) and Node.js 22 or newer.
 
-```bash
-docker compose up --build
-```
+1. Install the Neon command line tool and sign in. The sign-in opens your browser.
 
-Open http://localhost:8080. The data is kept in a Docker volume.
+   ```bash
+   npm install -g neon@latest
+   neon login
+   ```
 
-### Demo accounts
+2. Link the `server` folder to a Neon project. To use a project you already have, pick it when asked. To make a new one near India, use Singapore:
 
-| Role | Email | Password |
-| --- | --- | --- |
-| Admin | admin@library.local | admin123 |
-| Librarian | librarian@library.local | librarian123 |
-| Member | member@library.local | member123 |
+   ```bash
+   cd server
+   npm install
+   neon link --project-name shelfwise --region-id aws-ap-southeast-1
+   ```
 
-These exist only in a demo library (`APP_SEED_DEMO=true`, the default for local development), and the sign-in page has buttons that fill them in.
+3. Deploy. This reads `neon.ts` and sets up the API function, the file bucket and the housekeeping schedule on the project's main branch. It prints the API's web address when it's done.
 
-### Setting up a real library
+   ```bash
+   neon deploy
+   ```
 
-With `APP_SEED_DEMO=false` the library starts with no accounts and no sample data, only the free books, each one an online edition that opens in the reader. The first time anyone opens the website it shows **Set up your library**: enter the library's name, your name, your email and a password (at least 8 characters). That becomes the admin account and you're signed in. The page then closes for good, and you add librarians from the Admin portal while members sign up themselves. To create the admin without the page, set `APP_ADMIN_EMAIL` and `APP_ADMIN_PASSWORD` before the first start.
+   `neon deploy` also writes the branch's settings, such as `DATABASE_URL`, to `server/.env` on your computer. That file holds a password and is never committed.
 
-## Deploy
+4. Open the API's address with `/api/health` on the end. It answers `{"status":"UP"}`. The first request creates the tables and adds the free books, so it can take a few seconds.
 
-### Website (GitHub Pages)
+5. Point the website at the API: in GitHub, open **Settings > Secrets and variables > Actions > Variables**, add a repository variable named `API_URL` with the API's address, then run the **Website** workflow. The Pages site becomes the real library.
+
+6. Open the website and fill in **Set up your library** to create the admin account.
+
+To ship a new version of the API later, run `neon deploy` in `server` again. `neon status` shows what is running.
+
+### How the website and the demo are built
 
 The `Website` workflow publishes the web app to the `gh-pages` branch on every push to `main`.
 
-- **Real app:** when the repository variable `API_URL` is set (Settings > Secrets and variables > Actions > Variables), for example to `https://shelfwise.onrender.com`, the workflow builds the real app with `VITE_API_URL` set to it. Everything (accounts, loans, book texts) then lives on that server. The server must allow the website's address in `APP_CORS_ORIGINS`, which `render.yaml` already does for `https://dazedcoder1.github.io`.
+- **Real app:** when the repository variable `API_URL` is set, the workflow builds the real app with `VITE_API_URL` set to it. Everything (accounts, loans, book texts, uploads) then lives on Neon. The API allows the GitHub Pages address by default; set `CORS_ORIGINS` to allow other addresses.
 - **Demo:** without `API_URL`, it builds the demo, where a stand-in for the API runs in the browser (`frontend/src/demo/`) over sample data kept in localStorage. The demo has no server to fetch book texts, so the workflow downloads them with `scripts/catalog/fetch-demo-texts.mjs` and ships them with the site as gzipped files. Build it yourself with `npm run build:demo`.
-
-The server also serves the same website at its own address, so the Pages site is optional.
-
-### Full app (Render and Neon)
-
-The server runs on [Render](https://render.com)'s free plan and keeps its data in a free [Neon](https://neon.tech) PostgreSQL database. `render.yaml` sets up the server.
-
-1. In Neon, create a project. On its dashboard, press **Connect** and copy the connection string. Turn off **Connection pooling** first, so the address has no `-pooler` in it; the app updates its tables on start and needs a direct connection for that.
-2. In Render, choose **New > Blueprint** and pick this repository. Render reads `render.yaml`.
-3. Paste the Neon connection string into `DATABASE_URL`, then apply.
-4. Open the address Render gives the app and fill in **Set up your library** to create the admin account and password.
-5. To have the GitHub Pages website use this server, add the repository variable `API_URL` with that address and run the `Website` workflow.
-
-Render builds the Docker image and gives the app its own address. Render's free disk is wiped whenever the app restarts, so to keep uploaded covers and book files, also fill in the `S3_` settings below with a bucket of your own (for example on AWS, or Cloudflare R2, which has a free tier). The app creates its tables in Neon on the first start. A free Render web service sleeps when nobody uses it, so the first visit after a break takes about a minute, and a free Neon database also pauses when idle and wakes on the next visit.
 
 ## Configuration
 
-Set these as environment variables.
+Neon sets `DATABASE_URL` and the bucket's keys for the function by itself. The rest is optional. Set a value in your shell or in `server/.env` before `neon deploy`, and `neon.ts` passes it to the function.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `DATABASE_URL` | H2 file in `./data` | JDBC URL, for example `jdbc:postgresql://localhost:5432/shelfwise`, or a connection string as Neon shows it (`postgresql://user:password@host/db?sslmode=require`), which also sets the login |
-| `DATABASE_USERNAME` / `DATABASE_PASSWORD` | `sa` / empty | Database login |
-| `APP_JWT_SECRET` | a dev-only value | Secret for signing sign-in tokens, 32 characters or more. **Always set this in production.** |
-| `APP_JWT_TTL_HOURS` | `12` | How long a sign-in lasts |
-| `APP_ADMIN_EMAIL` / `APP_ADMIN_PASSWORD` | `admin@library.local` / empty | The first admin, created on start only when there are no users and a password is set. Leave the password empty to create the admin on the setup page instead (a demo library uses `admin123`) |
-| `APP_SEED_DEMO` | `true` | Fill an empty database with demo books, members and loans. Set to `false` for a real library |
-| `APP_SEED_FREE_BOOKS` | `true` | In a real library, start an empty catalogue with the free Project Gutenberg books as online editions |
+| `JWT_SECRET` | made by the server | Key that signs sign-in tokens. When unset, the server makes a random one and keeps it in the database. Changing it signs everyone out |
+| `CORS_ORIGINS` | `https://dazedcoder1.github.io,http://localhost:5173` | Web addresses allowed to call the API, comma separated |
 | `APP_TIME_ZONE` | `Asia/Kolkata` | Time zone for "due today" and the daily charts |
-| `APP_CORS_ORIGINS` | `http://localhost:5173` | Browser origins allowed to call the API when the web app is hosted elsewhere |
-| `PORT` | `8080` | HTTP port |
-| `S3_BUCKET` | empty | Bucket for uploaded covers and book files. When empty, files go to `APP_FILES_DIR` |
-| `S3_REGION` | `us-east-1` | The bucket's region (`auto` for Cloudflare R2) |
-| `S3_ENDPOINT` | empty | Address of an S3-compatible store, such as `https://<account>.r2.cloudflarestorage.com`. Leave empty for AWS |
-| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | empty | Keys that can read, write and delete in the bucket. When empty on AWS, the usual AWS credentials (environment or instance role) are used |
-| `S3_PATH_STYLE` | `false` | Set to `true` for MinIO and other stores that need `host/bucket` addresses |
-| `APP_FILES_DIR` | `./data/files` | Folder for uploaded files when no bucket is set |
-
-To use PostgreSQL without Docker, create a `shelfwise` database and user, then run with `SPRING_PROFILES_ACTIVE=postgres` (or set `DATABASE_URL`). Flyway creates the tables on the first start.
+| `APP_JWT_TTL_HOURS` | `12` | How long a sign-in lasts |
+| `APP_SEED_FREE_BOOKS` | `true` | Start an empty catalogue with the free Project Gutenberg books as online editions. Happens once |
+| `S3_BUCKET` | empty | Use an S3 bucket of your own instead of Neon's, with `S3_REGION`, `S3_ENDPOINT`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` and, for MinIO, `S3_PATH_STYLE=true` |
+| `PORT` | `8080` | Port for `npm run dev` |
 
 Lending rules, such as loan length and fines, are changed in the app under **Settings**, not in config files.
+
+A database that the old Java server set up keeps working: the new server finds its tables and carries on from them.
 
 ## Tests
 
 ```bash
-cd backend && ./mvnw test      # API, circulation rules, fines, holds, CSV, permissions
+cd server && npm test          # sign-in, lending rules, fines, holds, CSV, files, reader, admin, and every answer the website reads
 cd frontend && npm test        # components, pages and the API client
 ```
 
+The server tests run on PGlite, a Postgres that runs in memory, so they need no database. To run them against a real Postgres as well, set `TEST_DATABASE_URL` to a user who may create databases; each test gets a database of its own.
+
 ## Free book catalogue
 
-`backend/src/main/resources/catalog/gutenberg-books.json` holds about 1,000 public-domain books from [Project Gutenberg](https://www.gutenberg.org), picked by genre and download count from Project Gutenberg's own catalogue, leaving out books Project Gutenberg has no plain-text edition of so that every one opens in the reader. A real library adds them as online editions with no paper copies; the demo seeder adds them with 1 to 3 copies each, and the demo site uses the same list. To refresh it, run the **Refresh book catalogue** workflow, or follow the steps at the top of `scripts/catalog/fetch-gutenberg.mjs` and then run `node scripts/catalog/add-to-demo-seed.mjs` (Node 20 or later).
+`server/catalog/gutenberg-books.json` holds about 1,000 public-domain books from [Project Gutenberg](https://www.gutenberg.org), picked by genre and download count from Project Gutenberg's own catalogue, leaving out books Project Gutenberg has no plain-text edition of so that every one opens in the reader. A new library adds them as online editions with no paper copies, and the demo site uses the same list. To refresh it, run the **Refresh book catalogue** workflow, or follow the steps at the top of `scripts/catalog/fetch-gutenberg.mjs` and then run `node scripts/catalog/add-to-demo-seed.mjs`.
 
 ## API
 
-The full REST reference is in [docs/API.md](docs/API.md). With the app running, interactive docs are at http://localhost:8080/swagger-ui.html.
+The full REST reference is in [docs/API.md](docs/API.md).
 
 ## Project structure
 
 ```
-backend/                 Spring Boot API
-  src/main/java/com/shelfwise/
-    config/              app settings, demo data, serving the web app
-    domain/              entities: books, copies, loans, holds, fines, reviews…
-    repository/          database access
-    security/            sign-in tokens and access rules
-    service/             lending rules, fines, holds, dashboard, CSV
-    web/                 REST controllers and request/response types
-  src/main/resources/db/migration/   database schema (Flyway)
-  src/test/              integration and unit tests
+server/                  The API, run as a Neon Function
+  neon.ts                what Neon sets up: the function, the bucket, the schedule
+  functions/api.ts       the function's entry point
+  src/                   routes, lending rules, database schema, storage
+  src/routes/            one file per area: books, lending, reading, admin, files…
+  catalog/               the bundled free books
+  test/                  API tests
 frontend/                React web app
   src/api/               typed API client
   src/components/        layout, command palette, shared UI
   src/pages/             one file per screen
   src/demo/              in-browser API used by the demo site
 docs/API.md              REST API reference
-Dockerfile, docker-compose.yml, render.yaml
 ```
 
 ## What changed from version 1
@@ -211,6 +191,7 @@ Version 1 was a Java console program that kept books, members and issued books i
 Version 2 is a rewrite:
 - A web app for members and staff replaces the terminal menu.
 - A real database with migrations replaces the text files.
+- Version 2 first ran on Java and Spring Boot. It now runs entirely on Neon, with the API written in TypeScript.
 - Accounts, roles and secure sign-in are new.
 - Copies and barcodes, due dates, renewals, hold queues, fines, reviews, notifications and reports are all new.
 - Automated tests and CI are new.

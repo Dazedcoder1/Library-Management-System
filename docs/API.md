@@ -1,8 +1,8 @@
 # Shelfwise REST API
 
-Base path: `/api`. JSON everywhere. Dates are ISO‑8601 strings (`Instant`, e.g. `2026-12-14T10:00:00Z`; `LocalDate` as `2026-12-14`). Money is a JSON number in the library's currency (see settings).
+Base path: `/api`. JSON everywhere. Dates are ISO‑8601 strings (`Instant`, e.g. `2026-12-14T10:00:00.000Z`; `LocalDate` as `2026-12-14`). Money is a JSON number in the library's currency (see settings).
 
-Interactive docs are served at `/swagger-ui.html` when the backend runs.
+The API runs as a Neon Function (`server/`). `GET /api/health` answers `{ "status": "UP" }`.
 
 ## Auth
 
@@ -177,7 +177,7 @@ Every error returns `{ status, error, message, fieldErrors?: { [field]: message 
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/admin/overview` | `{ users, books, reading, reviews, signupsByDay[30], mostRead[] }` |
-| GET | `/admin/storage` | `{ kind: "s3"\|"local", location, bookFiles, uploadedCovers }` |
+| GET | `/admin/storage` | `{ kind: "neon"\|"s3"\|"memory", location, bookFiles, uploadedCovers }` |
 | GET | `/admin/activity` | `q`, `action`, `page`, `size` → `Page<Activity>` |
 | GET | `/admin/activity/actions` | the kinds of activity in the log |
 | GET | `/admin/reviews` | `q`, `rating`, `page`, `size` → `Page<{ id, bookId, bookTitle, memberId, memberName, rating, comment, createdAt }>` |
@@ -226,10 +226,20 @@ Every error returns `{ status, error, message, fieldErrors?: { [field]: message 
 A member whose unpaid fines reach `fineBlockThreshold` can't borrow, renew or place holds until they pay.
 When `allowRegistration` is false, `POST /auth/register` answers 403 and only staff can create accounts.
 
-## Demo accounts (seeded when `app.seed-demo=true`, the default for local runs)
+## Housekeeping
+
+`POST /jobs/housekeeping` (outside `/api`, no sign-in) expires holds nobody collected, sends due-soon and overdue
+reminders, and carries on a book-text download that stopped part way. Neon's schedule calls it every 15 minutes.
+It only does what is already due, so an extra call does no harm. Answers `{ expired, reminders, textsResumed }`.
+
+## Demo accounts
+
+The browser-only demo site (no server) has sample sign-ins:
 
 | Role | Email | Password |
 |---|---|---|
 | Admin | `admin@library.local` | `admin123` |
 | Librarian | `librarian@library.local` | `librarian123` |
 | Member | `member@library.local` | `member123` |
+
+A real library on Neon has none: the first visitor creates the admin on the setup page.
