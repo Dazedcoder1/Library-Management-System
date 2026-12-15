@@ -218,6 +218,13 @@
   font-style: italic;
   color: var(--muted);
 }
+/* Listen mode: the paragraph being read aloud. */
+.book [data-speaking] {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow: 0 0 0 0.25em color-mix(in srgb, var(--accent) 12%, transparent);
+  border-radius: 2px;
+}
+
 .book .fi {
   margin: 1.2em 0;
   text-align: center !important;
