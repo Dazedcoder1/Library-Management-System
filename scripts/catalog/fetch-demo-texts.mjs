@@ -4,13 +4,17 @@
 //   node scripts/catalog/fetch-demo-texts.mjs <free-books.json> <out dir> [size limit in MB=800]
 //
 // Writes <out>/<ebook number>.txt.gz (the book's own text, without Project Gutenberg's licence, gzipped) and
-// <out>/index.json, the list of ebook numbers that go on the website. Books are taken most downloaded first
+// <out>/index.json, the list of ebook numbers that go on the website. For the books listed there, it then looks
+// at each one's illustrated HTML edition and writes <out>/<ebook number>.pictures.json, the list of its pictures,
+// or an empty <ebook number>.nopictures file when it has none. Run it with Node's TypeScript support (Node 22.18
+// or later, or --experimental-strip-types), since it shares the server's code for reading the pictures. Books are taken most downloaded first
 // (the order of free-books.json) until their texts add up to the size limit, because GitHub Pages publishes
 // sites of up to 1 GB. Files already in <out> are kept, so a cache works; plain .txt files from older runs are
 // compressed instead of downloaded again. Cached texts past the limit stay in <out> but aren't listed.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
+import { illustrationsFromHtml } from '../../server/src/illustrations.ts'
 
 const [listPath, outDir, limitArg = '800'] = process.argv.slice(2)
 if (!listPath || !outDir) {
@@ -107,6 +111,47 @@ for (const { id, title } of picks) {
   if (saved.length % 50 === 0) writeIndex()
 }
 writeIndex()
+
+// ---- pictures ----
+
+async function downloadHtml(id) {
+  const url = `https://www.gutenberg.org/cache/epub/${id}/pg${id}-images.html`
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const res = await fetch(url, { headers: { 'User-Agent': 'Shelfwise demo build (GitHub Actions)' }, signal: AbortSignal.timeout(60_000) })
+      if (res.ok) return await res.text()
+      if (res.status === 404) return ''
+    } catch {
+      /* try again */
+    }
+    await sleep(2000 * (attempt + 1))
+  }
+  return null
+}
+
+let looked = 0
+let withPictures = 0
+for (const id of saved) {
+  const list = join(outDir, `${id}.pictures.json`)
+  const none = join(outDir, `${id}.nopictures`)
+  if (existsSync(list)) {
+    withPictures++
+    continue
+  }
+  if (existsSync(none) || Date.now() >= DEADLINE) continue
+  const html = await downloadHtml(id)
+  looked++
+  if (html === null) continue // Project Gutenberg didn't answer; the next run tries again.
+  const pictures = html ? illustrationsFromHtml(html, id) : []
+  if (pictures.length) {
+    writeFileSync(list, JSON.stringify(pictures))
+    withPictures++
+  } else writeFileSync(none, '')
+  changed()
+  await sleep(1000)
+}
+console.log(`${withPictures} of ${saved.length} shipped books have pictures (${looked} illustrated editions looked at this run)`)
+
 const mb = (n) => `${Math.round(n / 1024 / 1024)} MB`
 console.log(`${saved.length} of ${picks.length} texts ready in ${outDir} (${mb(total)}, ${fetched} downloaded this run)`)
 if (full) console.log(`Stopped at the ${mb(LIMIT)} limit; the other books are readable in the full app.`)

@@ -173,7 +173,7 @@ export default function ReaderPage() {
   const leading = LEADING[prefs.spacing]
   const layoutKey = `${bookId}|${geo.colW}x${geo.textH}x${geo.perView}|${prefs.font}|${prefs.size}|${prefs.spacing}|${prefs.justify}|${fontEpoch}`
 
-  const sections = useMemo<Section[]>(() => (text.data ? toSections(parseBook(text.data.text)) : []), [text.data])
+  const sections = useMemo<Section[]>(() => (text.data ? toSections(parseBook(text.data.text, text.data.illustrations ?? [])) : []), [text.data])
   const html = useMemo(() => sections.map((s) => sectionHtml(s)), [sections])
   const endMark = text.data ? endHtml(text.data.sourceUrl, !!user) : ''
 
@@ -435,6 +435,8 @@ export default function ReaderPage() {
     columnCount: geo.perView,
     columnGap: geo.gap,
     columnFill: 'auto',
+    // Pictures get a fixed height, so the pages don't move when they finish loading.
+    ['--fig-h' as string]: `${Math.round(geo.textH * 0.6)}px`,
   }
   const showChrome = chrome || geo.desk
   const bar = cn('fixed inset-x-0 z-20 transition-all duration-300', showChrome ? 'opacity-100' : 'pointer-events-none opacity-0')

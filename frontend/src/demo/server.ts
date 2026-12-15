@@ -8,6 +8,7 @@
 import seed from './seed.json'
 import freeBooks from './free-books.json'
 import { textBody, textChapters } from './text'
+import type { Illustration } from '../api/types'
 
 const STORE_KEY = 'shelfwise.demo.v4'
 const DAY = 86_400_000
@@ -1452,7 +1453,19 @@ export async function decodeText(bytes: Uint8Array): Promise<string> {
   return new TextDecoder().decode(bytes)
 }
 
-const textCache = new Map<number, { text: string; chapters: { title: string; offset: number }[] }>()
+/** The pictures of a shipped book (texts/{id}.pictures.json), when its illustrated edition has any. */
+async function loadPictures(gid: number): Promise<Illustration[]> {
+  try {
+    const res = await fetch(`${import.meta.env.BASE_URL}texts/${gid}.pictures.json`)
+    if (!res.ok) return []
+    const list = (await res.json()) as unknown
+    return Array.isArray(list) ? (list as Illustration[]) : []
+  } catch {
+    return []
+  }
+}
+
+const textCache = new Map<number, { text: string; chapters: { title: string; offset: number }[]; illustrations: Illustration[] }>()
 
 on('GET', '/books/:id/text', async (_ctx, id) => {
   const b = requireBook(id)
@@ -1461,16 +1474,19 @@ on('GET', '/books/:id/text', async (_ctx, id) => {
   if (gid == null) throw notFound('A free text for this book')
   let entry = textCache.get(gid)
   if (!entry) {
-    const raw = await loadText(gid)
+    const [raw, illustrations] = await Promise.all([loadText(gid), loadPictures(gid)])
     if (raw == null || raw.trimStart().startsWith('<')) {
       throw new HttpError(404, "This book's text couldn't be loaded right now. You can read it free on Project Gutenberg.")
     }
     const text = textBody(raw)
-    entry = { text, chapters: textChapters(text) }
+    entry = { text, chapters: textChapters(text), illustrations }
     textCache.set(gid, entry)
     while (textCache.size > 8) textCache.delete(textCache.keys().next().value!)
   }
-  return { bookId: b.id, title: b.title, authors: b.authors, text: entry.text, chapters: entry.chapters, sourceUrl: b.readUrl }
+  return {
+    bookId: b.id, title: b.title, authors: b.authors, text: entry.text, chapters: entry.chapters, sourceUrl: b.readUrl,
+    illustrations: entry.illustrations,
+  }
 })
 
 function readingDto(p: ProgressE) {

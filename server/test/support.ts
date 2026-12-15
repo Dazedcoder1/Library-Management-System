@@ -90,6 +90,12 @@ export class FakeGutenberg implements GutenbergClient {
   async fetchRdf(id: number) {
     return this.records.get(id) ?? null
   }
+  htmls = new Map<number, string>()
+  htmlCalls = 0
+  async fetchHtml(id: number) {
+    this.htmlCalls++
+    return this.htmls.get(id) ?? null
+  }
 }
 
 export interface Res {

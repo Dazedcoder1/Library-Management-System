@@ -100,3 +100,41 @@ describe('sections', () => {
     expect(sections(long, 10_000).length).toBeGreaterThan(5)
   })
 })
+
+describe('pictures', () => {
+  const src = (n: number) => `https://www.gutenberg.org/cache/epub/77/images/i${n}.jpg`
+  const picture = (n: number, before: string, after: string, caption: string | null = null) => ({ src: src(n), alt: '', caption, before, after })
+
+  it('puts each picture where the illustrated edition has it, with the caption from the text', () => {
+    const blocks = parseBook(book, [
+      picture(1, 'Fighting for Fortune By ROY FRANKLIN', 'STREET & SMITH CORP. PUBLISHERS · NEW YORK'),
+      picture(2, 'The rain it raineth every day upon the hill', 'The boy ran to the gate CHAPTER II. Another long paragraph', 'The boy ran to the gate'),
+      picture(3, 'nothing like this is in the book at all', 'nor is this text, anywhere in the book'),
+    ])
+    const pics = blocks.filter((b) => b.kind === 'picture')
+    expect(pics.map((b) => b.src)).toEqual([src(1), src(2)])
+    // The first sits where the bare [Illustration] mark was, before the publisher's line.
+    const first = blocks.indexOf(pics[0])
+    expect(blocks[first + 1].text).toContain('STREET & SMITH')
+    // The second takes the place of its [Illustration: …] mark and keeps its caption.
+    expect(pics[1].text).toBe('The boy ran to the gate')
+    expect(blocks.some((b) => b.kind === 'figure')).toBe(false)
+    expect(blocks[blocks.indexOf(pics[1]) + 1].text).toBe('CHAPTER II.')
+  })
+
+  it('finds a place from the text before a picture when the text after it is missing', () => {
+    const blocks = parseBook(book, [picture(4, 'clocks were striking thirteen. "Well," said he, "it\'s _late_--very late."', 'a caption only the illustrated edition has')])
+    const at = blocks.findIndex((b) => b.kind === 'picture')
+    expect(blocks[at - 1].kind).toBe('prose')
+    expect(blocks[at + 1].kind).toBe('break')
+  })
+
+  it('ignores pictures from anywhere but Project Gutenberg, and draws the rest as figures', () => {
+    const blocks = parseBook(book, [{ ...picture(5, '', 'STREET & SMITH CORP. PUBLISHERS'), src: 'https://example.com/x.jpg' }])
+    expect(blocks.some((b) => b.kind === 'picture')).toBe(false)
+    const html = sectionHtml({ start: 0, chars: 0, blocks: [{ kind: 'picture', text: 'A "quoted" _caption_', offset: 9, src: src(6), alt: 'Alt "x"' }] })
+    expect(html).toBe(
+      `<figure class="fi" data-o="9"><img src="${src(6)}" alt="Alt &quot;x&quot;" loading="lazy" decoding="async"><figcaption>A &quot;quoted&quot; <em>caption</em></figcaption></figure>`,
+    )
+  })
+})

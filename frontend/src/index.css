@@ -218,6 +218,29 @@
   font-style: italic;
   color: var(--muted);
 }
+.book .fi {
+  margin: 1.2em 0;
+  text-align: center !important;
+  text-indent: 0;
+  break-inside: avoid;
+}
+.book .fi img {
+  display: block;
+  width: 100%;
+  height: var(--fig-h, 16em);
+  object-fit: contain;
+  border-radius: 2px;
+}
+.book .fi figcaption {
+  margin-top: 0.6em;
+  font-size: 0.88em;
+  font-style: italic;
+  line-height: 1.35;
+  color: var(--muted);
+}
+.book .fi + p {
+  text-indent: 0;
+}
 .book .l::first-letter {
   float: left;
   margin: 0.06em 0.08em 0 0;

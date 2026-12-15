@@ -3,6 +3,7 @@ import type { Deps } from './context'
 import { count, one, type Row } from './db'
 import { ApiException, conflict, forbidden, notFound } from './errors'
 import { chapters, readUrlFor, textBody } from './gutenberg'
+import { illustrationsFromHtml, type Illustration } from './illustrations'
 import { gutenbergId, loadSettings } from './model'
 
 export interface BookText {
@@ -12,6 +13,8 @@ export interface BookText {
   text: string
   chapters: { title: string; offset: number }[]
   sourceUrl: string
+  /** Pictures from the HTML edition; the reader places them in the text. */
+  illustrations: Illustration[]
 }
 
 const CACHE_SIZE = 24
@@ -40,9 +43,10 @@ export async function bookText(deps: Deps, bookId: number): Promise<BookText> {
     remember(key, hit)
     return hit
   }
-  const stored = await one(db, 'select content, source_url from book_texts where book_id = $1', [bookId])
+  const stored = await one(db, 'select content, source_url, illustrations from book_texts where book_id = $1', [bookId])
   let body: string
   let source: string
+  let pictures = (stored?.illustrations ?? null) as Illustration[] | null
   if (stored) {
     body = gunzipSync(Buffer.from(stored.content)).toString('utf8')
     source = stored.source_url
@@ -57,9 +61,28 @@ export async function bookText(deps: Deps, bookId: number): Promise<BookText> {
        on conflict (book_id) do nothing`,
       [bookId, gzipSync(Buffer.from(body, 'utf8')), body.length, source, deps.now()])
   }
-  const value: BookText = { bookId, title: b.title, authors: b.authors, text: body, chapters: chapters(body), sourceUrl: source }
-  remember(key, value)
+  if (pictures === null) {
+    pictures = await lookUpIllustrations(deps, gid)
+    if (pictures !== null) {
+      await db.query('update book_texts set illustrations = $1::jsonb where book_id = $2', [JSON.stringify(pictures), bookId])
+    }
+  }
+  const value: BookText = {
+    bookId, title: b.title, authors: b.authors, text: body, chapters: chapters(body), sourceUrl: source, illustrations: pictures ?? [],
+  }
+  // A book whose pictures couldn't be looked up just now is looked up again on the next read.
+  if (pictures !== null) remember(key, value)
   return value
+}
+
+/** The pictures of a book's HTML edition: none when it has no such edition, null when Project Gutenberg didn't answer. */
+async function lookUpIllustrations(deps: Deps, gid: number): Promise<Illustration[] | null> {
+  try {
+    const html = await deps.gutenberg.fetchHtml(gid)
+    return html === null ? [] : illustrationsFromHtml(html, gid)
+  } catch {
+    return null
+  }
 }
 
 // ---- storing texts ahead of time ----
