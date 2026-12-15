@@ -7,7 +7,7 @@ export const DEMO = import.meta.env.VITE_DEMO === 'true'
 
 /**
  * Where the server lives when the website is hosted apart from it (for example on GitHub Pages), such as
- * https://shelfwise.onrender.com. Empty when the server hosts the website itself.
+ * the Neon function address. Empty when the server hosts the website itself.
  */
 export const API_BASE = (import.meta.env.VITE_API_URL ?? '').replace(/\/+$/, '')
 

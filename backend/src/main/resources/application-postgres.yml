@@ -1,5 +1,0 @@
-spring:
-  datasource:
-    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/shelfwise}
-    username: ${DATABASE_USERNAME:shelfwise}
-    password: ${DATABASE_PASSWORD:shelfwise}

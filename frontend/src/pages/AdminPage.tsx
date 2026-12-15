@@ -116,17 +116,26 @@ function StorageCard() {
   const q = useQuery({ queryKey: ['admin', 'storage'], queryFn: adminApi.storage })
   if (!q.data) return q.isLoading ? <Skeleton className="h-28" /> : null
   const st = q.data
-  const s3 = st.kind === 's3'
+  const bucket = st.kind === 'neon' || st.kind === 's3'
+  const where =
+    st.kind === 'neon'
+      ? 'Covers and book files are kept in Neon storage.'
+      : st.kind === 's3'
+        ? 'Covers and book files are kept in an S3 bucket.'
+        : st.kind === 'memory'
+          ? 'Covers and book files are kept in the server\'s memory for now.'
+          : 'Covers are kept in this browser.'
+  const badge = st.kind === 'neon' ? 'Neon' : st.kind === 's3' ? 'S3' : st.kind === 'memory' ? 'Temporary' : 'Browser'
   return (
     <Card>
       <CardHeader
         title="File storage"
-        description={s3 ? 'Covers and book files are kept in an S3 bucket.' : 'Covers and book files are kept in a folder on the server.'}
-        action={<Badge tone={s3 ? 'green' : 'amber'}>{s3 ? 'S3' : 'Server folder'}</Badge>}
+        description={where}
+        action={<Badge tone={bucket ? 'green' : 'amber'}>{badge}</Badge>}
       />
       <div className="grid gap-4 px-5 pb-5 sm:grid-cols-3">
         <div className="min-w-0">
-          <p className="text-xs text-slate-500 dark:text-slate-400">{s3 ? 'Bucket' : 'Folder'}</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">{bucket ? 'Bucket' : 'Where'}</p>
           <p className="truncate font-mono text-sm text-slate-800 dark:text-slate-100" title={st.location}>
             {st.location}
           </p>
@@ -139,9 +148,9 @@ function StorageCard() {
           <p className="text-xs text-slate-500 dark:text-slate-400">Uploaded covers</p>
           <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">{st.uploadedCovers.toLocaleString()}</p>
         </div>
-        {!s3 && (
+        {st.kind === 'memory' && (
           <p className="text-xs text-slate-500 sm:col-span-3 dark:text-slate-400">
-            Hosts like Render clear this folder when the app restarts. Set S3_BUCKET and its keys to keep uploads safe.
+            Uploads are lost when the server restarts. Deploy with neon deploy, which adds Neon storage, or set S3_BUCKET and its keys.
           </p>
         )}
       </div>

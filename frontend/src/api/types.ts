@@ -158,7 +158,8 @@ export interface FileLink extends BookFile {
 }
 
 export interface StorageStatus {
-  kind: 'local' | 's3'
+  /** neon: Neon storage; s3: an S3 bucket of your own; memory: kept until the server restarts; local: the demo. */
+  kind: 'neon' | 's3' | 'memory' | 'local'
   location: string
   bookFiles: number
   uploadedCovers: number
