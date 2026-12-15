@@ -138,3 +138,121 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* The reader's typeset page (see pages/ReaderPage.tsx and lib/book.ts). */
+.book {
+  color: var(--ink);
+  font-kerning: normal;
+  font-variant-ligatures: common-ligatures;
+  font-variant-numeric: oldstyle-nums proportional-nums;
+  text-rendering: optimizeLegibility;
+  hyphens: auto;
+  -webkit-hyphens: auto;
+  hyphenate-limit-chars: 6 3 3;
+  widows: 2;
+  orphans: 2;
+  overflow-wrap: break-word;
+}
+.book p {
+  margin: 0;
+  text-indent: 1.4em;
+}
+.book[data-justify='true'] p {
+  text-align: justify;
+}
+.book > :first-child,
+.book h2 + p,
+.book .c + p,
+.book .b + p,
+.book .f + p,
+.book .v + p {
+  text-indent: 0;
+}
+.book h2 {
+  margin: 2.2em 0 1.8em;
+  text-align: center;
+  font-size: 1.15em;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  font-variant: small-caps;
+  break-after: avoid;
+}
+.book h2:first-child {
+  margin-top: 2.6em;
+}
+.book h2::after {
+  content: '';
+  display: block;
+  width: 2.2em;
+  height: 1px;
+  margin: 0.9em auto 0;
+  background: currentColor;
+  opacity: 0.35;
+}
+.book .c {
+  margin: 0.8em 0;
+  text-align: center !important;
+  text-indent: 0;
+  hyphens: manual;
+}
+.book .v {
+  margin: 0.9em 0 0.9em 1.4em;
+  text-align: left !important;
+  text-indent: 0;
+  white-space: pre-wrap;
+  hyphens: manual;
+  break-inside: avoid;
+}
+.book .b {
+  margin: 1.1em 0;
+  text-align: center !important;
+  text-indent: 0;
+  letter-spacing: 0.4em;
+  color: var(--muted);
+}
+.book .f {
+  margin: 1em 0;
+  text-align: center !important;
+  text-indent: 0;
+  font-size: 0.88em;
+  font-style: italic;
+  color: var(--muted);
+}
+.book .l::first-letter {
+  float: left;
+  margin: 0.06em 0.08em 0 0;
+  font-size: 3.25em;
+  line-height: 0.82;
+  font-weight: 500;
+  color: var(--accent);
+}
+.book .l::first-line {
+  font-variant: small-caps;
+}
+.book em {
+  font-style: italic;
+}
+.book strong {
+  font-weight: 650;
+}
+.book .end {
+  margin-top: 3em;
+  text-align: center;
+  font-size: 0.85em;
+  color: var(--muted);
+  break-inside: avoid;
+}
+.book .end b {
+  display: block;
+  margin-bottom: 0.4em;
+  font-size: 1.2em;
+  font-weight: 500;
+  font-variant: small-caps;
+  letter-spacing: 0.12em;
+  color: var(--ink);
+}
+.book .end a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
