@@ -162,4 +162,15 @@ describe('demo server', () => {
     const log = (await call('GET', '/admin/activity?action=PASSWORD_RESET', admin)).body
     expect(log.content[0].details).toContain(member.fullName)
   })
+
+  it('answers the demo librarian by matching words, and says so', async () => {
+    expect((await call('GET', '/librarian')).body).toEqual({ enabled: true, dailyLimit: null, keywordsOnly: true })
+    expect((await call('POST', '/librarian', undefined, { messages: [{ role: 'user', text: 'Andy Weir' }] })).status).toBe(401)
+    const token = await login('member@library.local', 'member123')
+    const res = await call('POST', '/librarian', token, { messages: [{ role: 'user', text: 'something by Andy Weir please' }] })
+    expect(res.status).toBe(200)
+    expect(res.body.books.map((b: { title: string }) => b.title)).toEqual(expect.arrayContaining(['Project Hail Mary', 'The Martian']))
+    const none = await call('POST', '/librarian', token, { messages: [{ role: 'user', text: 'qqqqzz' }] })
+    expect(none.body.books).toEqual([])
+  })
 })

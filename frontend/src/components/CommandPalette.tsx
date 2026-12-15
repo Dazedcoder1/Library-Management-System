@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowRight, BookOpen, CornerDownLeft, Search, User as UserIcon } from 'lucide-react'
-import { booksApi, usersApi } from '../api/endpoints'
+import { booksApi, librarianApi, usersApi } from '../api/endpoints'
 import { useAuth } from '../hooks/auth'
 import { useDebounce } from '../hooks/useDebounce'
 import { cn } from '../lib/cn'
@@ -45,11 +45,13 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
     queryFn: () => usersApi.list({ q, size: 4 }),
     enabled: open && isStaff && q.length > 1,
   })
+  const librarian = useQuery({ queryKey: ['librarian'], queryFn: librarianApi.status, staleTime: 10 * 60_000, retry: false })
 
   const items = useMemo<Item[]>(() => {
     const out: Item[] = []
     const lower = q.toLowerCase()
     for (const n of navItems) {
+      if (n.librarian && !librarian.data?.enabled) continue
       if (n.staff && !isStaff) continue
       if (n.admin && !isAdmin) continue
       if (n.auth && !user) continue
@@ -91,7 +93,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
       })
     }
     return out
-  }, [q, books.data, members.data, isStaff, isAdmin, user])
+  }, [q, books.data, members.data, isStaff, isAdmin, user, librarian.data])
 
   useEffect(() => setActive(0), [q])
 

@@ -157,6 +157,7 @@ describe('answers match what the website expects', () => {
     shaped('Challenge', joined)
     joined.leaders.forEach((l: unknown) => shaped('ChallengeLeader', l))
     ok(await lib.get('/challenges', member)).forEach((c: unknown) => shaped('Challenge', c))
+    shaped('LibrarianStatus', ok(await lib.get('/librarian')))
 
     const overview = ok(await lib.get('/admin/overview', lib.admin))
     shaped('AdminOverview', overview)

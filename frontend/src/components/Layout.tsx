@@ -1,3 +1,5 @@
+import { useQuery } from '@tanstack/react-query'
+import { librarianApi } from '../api/endpoints'
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { BookHeart, BookOpen, ChevronDown, LogIn, LogOut, Megaphone, Menu, Monitor, Moon, Search, Sun, UserRound, X } from 'lucide-react'
@@ -15,7 +17,9 @@ import { Button } from './ui'
 
 function useVisibleNav(): NavItem[] {
   const { user, isStaff, isAdmin } = useAuth()
+  const librarian = useQuery({ queryKey: ['librarian'], queryFn: librarianApi.status, staleTime: 10 * 60_000, retry: false })
   return navItems.filter((n) => {
+    if (n.librarian && !librarian.data?.enabled) return false
     if (n.staff && !isStaff) return false
     if (n.admin && !isAdmin) return false
     if (n.auth && !user) return false

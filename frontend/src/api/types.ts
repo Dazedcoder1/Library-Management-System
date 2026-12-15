@@ -411,3 +411,21 @@ export interface ImportResult {
   skipped: number
   errors: string[]
 }
+
+export interface LibrarianStatus {
+  enabled: boolean
+  /** Questions each member can ask a day, when the library pays for AI answers. */
+  dailyLimit: number | null
+  /** The demo site matches words instead of asking an AI. */
+  keywordsOnly?: boolean
+}
+
+export interface LibrarianMessage {
+  role: 'user' | 'assistant'
+  text: string
+}
+
+export interface LibrarianAnswer {
+  reply: string
+  books: BookSummary[]
+}

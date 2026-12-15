@@ -33,6 +33,9 @@ import type {
   Highlight,
   HighlightColor,
   Challenge,
+  LibrarianAnswer,
+  LibrarianMessage,
+  LibrarianStatus,
   SetupStatus,
   TextStoreStatus,
   UserStatus,
@@ -205,6 +208,11 @@ export const challengesApi = {
   create: (body: { title: string; description?: string | null; goal: number; startsOn: string; endsOn: string }) => http.post<Challenge>('/challenges', body),
   remove: (id: number) => http.del(`/challenges/${id}`),
   join: (id: number, on: boolean) => (on ? http.put<Challenge>(`/challenges/${id}/join`) : http.del<Challenge>(`/challenges/${id}/join`)),
+}
+
+export const librarianApi = {
+  status: () => http.get<LibrarianStatus>('/librarian'),
+  ask: (messages: LibrarianMessage[]) => http.post<LibrarianAnswer>('/librarian', { messages }),
 }
 
 export const adminApi = {

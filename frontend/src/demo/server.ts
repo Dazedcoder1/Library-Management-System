@@ -1865,6 +1865,46 @@ on('POST', '/admin/gutenberg', (ctx) => {
 })
 
 
+// ---------------------------------------------------------------- librarian (demo)
+
+const STOP_WORDS = new Set(
+  ('the and for with that this from about like want book books read reading something some any can you please recommend ' +
+    'suggest give find good great short long story stories novel novels me my what which who are was were have has had').split(' '),
+)
+
+/**
+ * The demo site has no AI. Its "librarian" matches the question's words against the catalogue and says so,
+ * so visitors can try the screen without anyone's AI account.
+ */
+on('GET', '/librarian', () => ({ enabled: true, dailyLimit: null, keywordsOnly: true }))
+on('POST', '/librarian', (ctx) => {
+  requireViewer(ctx)
+  const body = ctx.body as { messages?: { role: string; text: string }[] }
+  const question = [...(body.messages ?? [])].reverse().find((m) => m.role === 'user')?.text?.trim() ?? ''
+  if (!question) throw badRequest('Ask a question first.')
+  const words = question
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((w) => w.length > 2 && !STOP_WORDS.has(w))
+  const scored = db()
+    .books.map((b) => {
+      let score = 0
+      for (const w of words) {
+        if (lower(b.title).includes(w)) score += 3
+        if (lower(b.authors).includes(w)) score += 3
+        if (lower(b.genre).includes(w) || lower(b.tags).includes(w) || lower(b.subtitle).includes(w)) score += 1
+      }
+      return { b, score }
+    })
+    .filter((x) => x.score > 0)
+    .sort((x, y) => y.score - x.score || y.b.loanCount - x.b.loanCount || y.b.ratingAvg - x.b.ratingAvg)
+    .slice(0, 6)
+  const reply = scored.length
+    ? `These books in the catalogue match the words in your question (${words.slice(0, 5).join(', ')}).`
+    : "Nothing in the catalogue matches those words. Try naming an author, a genre or a subject, like 'Dickens', 'mystery' or 'ships'."
+  return { reply, books: scored.map((x) => bookSummary(x.b)) }
+})
+
 // ---------------------------------------------------------------- entry point
 
 function json(status: number, body: unknown) {
