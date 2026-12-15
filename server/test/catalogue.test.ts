@@ -34,6 +34,29 @@ describe('the catalogue', () => {
     expect(ok(await lib.post('/books', lib.admin, { title: 'X', authors: 'Y', readUrl: 'javascript:alert(1)' }), 400).fieldErrors).toHaveProperty('readUrl')
   })
 
+  it('keeps paid books in their own section, with a price and a buy link', async () => {
+    const paid = ok(await lib.post('/books', lib.admin, { title: 'Atomic Habits', authors: 'James Clear', price: '499.00', buyUrl: 'https://shop.example/atomic' }), 201)
+    expect(paid.price).toBe(499)
+    expect(paid.buyUrl).toBe('https://shop.example/atomic')
+    await lib.post('/books', lib.admin, { title: 'Deep Work', authors: 'Cal Newport', price: 299.5 })
+    await lib.newBook('Emma', 'Jane Austen', 'Classics', 1)
+
+    const list = ok(await lib.get('/books?paid=true&sort=price'))
+    expect(list.content.map((b: { title: string }) => b.title)).toEqual(['Deep Work', 'Atomic Habits'])
+    expect(list.content[0].price).toBe(299.5)
+    expect(ok(await lib.get('/books?paid=false')).content.map((b: { title: string }) => b.title)).toEqual(['Emma'])
+    expect(ok(await lib.get('/books?sort=priceDesc&paid=true')).content[0].title).toBe('Atomic Habits')
+    ok(await lib.get('/books?paid=maybe'), 400)
+
+    // A price of zero makes the book free again, and drops its buy link.
+    const free = ok(await lib.put(`/books/${paid.id}`, lib.admin, { title: 'Atomic Habits', authors: 'James Clear', price: 0, buyUrl: 'https://shop.example/atomic' }))
+    expect(free.price).toBeNull()
+    expect(free.buyUrl).toBeNull()
+
+    const bad = ok(await lib.post('/books', lib.admin, { title: 'X', authors: 'Y', price: -1, buyUrl: 'http://insecure.example' }), 400)
+    expect(Object.keys(bad.fieldErrors).sort()).toEqual(['buyUrl', 'price'])
+  })
+
   it('keeps the average rating up to date', async () => {
     const book = await lib.newBook('Sapiens', 'Yuval Noah Harari', 'History', 1)
     const a = await lib.newMember('A')

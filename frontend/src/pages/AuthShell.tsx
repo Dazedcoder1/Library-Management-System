@@ -10,7 +10,7 @@ export function AuthShell({ title, subtitle, children }: { title: string; subtit
       <div className="relative hidden overflow-hidden bg-gradient-to-br from-indigo-600 via-violet-600 to-fuchsia-600 p-12 text-white lg:flex lg:flex-col lg:justify-between">
         <div className="absolute -right-24 -top-24 size-96 rounded-full bg-white/10 blur-3xl" aria-hidden />
         <div className="absolute -bottom-32 -left-16 size-96 rounded-full bg-fuchsia-400/20 blur-3xl" aria-hidden />
-        <Link to="/catalogue" className="relative flex items-center gap-3">
+        <Link to="/" className="relative flex items-center gap-3">
           <span className="flex size-10 items-center justify-center rounded-xl bg-white/15 backdrop-blur">
             <BookOpen className="size-5" />
           </span>

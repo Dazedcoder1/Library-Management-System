@@ -23,6 +23,8 @@ interface FormState {
   description: string
   coverUrl: string
   readUrl: string
+  price: string
+  buyUrl: string
   tags: string
   copies: string
   shelfLocation: string
@@ -41,6 +43,8 @@ const EMPTY: FormState = {
   description: '',
   coverUrl: '',
   readUrl: '',
+  price: '',
+  buyUrl: '',
   tags: '',
   copies: '1',
   shelfLocation: '',
@@ -81,6 +85,8 @@ export default function BookEditorPage() {
       description: b.description ?? '',
       coverUrl: b.coverUrl ?? '',
       readUrl: b.readUrl ?? '',
+      price: b.price != null ? String(b.price) : '',
+      buyUrl: b.buyUrl ?? '',
       tags: b.tags.join(', '),
       copies: '0',
       shelfLocation: '',
@@ -145,6 +151,8 @@ export default function BookEditorPage() {
       description: form.description.trim() || null,
       coverUrl: form.coverUrl.trim() || null,
       readUrl: form.readUrl.trim() || null,
+      price: toNumber(form.price),
+      buyUrl: form.buyUrl.trim() || null,
       tags: form.tags
         .split(',')
         .map((t) => t.trim())
@@ -261,6 +269,22 @@ export default function BookEditorPage() {
           <Field label="Read online link" hint="Optional. A free edition members can open, such as one on Project Gutenberg" error={errors.readUrl}>
             {(fid) => <Input id={fid} type="url" value={form.readUrl} onChange={set('readUrl')} placeholder="https://www.gutenberg.org/ebooks/…" />}
           </Field>
+          <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-4 dark:border-amber-500/20 dark:bg-amber-500/5">
+            <p className="text-sm font-semibold text-slate-900 dark:text-white">Paid book</p>
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              Give a price to list this book in the Paid books section. Leave it empty for a free book.
+            </p>
+            <div className="mt-3 grid gap-4 sm:grid-cols-[10rem_1fr]">
+              <Field label="Price" error={errors.price}>
+                {(fid) => (
+                  <Input id={fid} type="number" min="0" step="0.01" inputMode="decimal" value={form.price} onChange={set('price')} placeholder="0.00" />
+                )}
+              </Field>
+              <Field label="Where to buy" hint="Optional. A shop page that sells this book" error={errors.buyUrl}>
+                {(fid) => <Input id={fid} type="url" value={form.buyUrl} onChange={set('buyUrl')} placeholder="https://…" disabled={!form.price.trim()} />}
+              </Field>
+            </div>
+          </div>
 
           {!editing && (
             <div className="grid gap-4 rounded-xl bg-slate-50 p-4 sm:grid-cols-2 dark:bg-slate-800/40">

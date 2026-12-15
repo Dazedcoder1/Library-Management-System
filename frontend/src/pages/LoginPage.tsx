@@ -27,7 +27,7 @@ export function LoginPage() {
   const [error, setError] = useState<string | null>(null)
   const next = safeNext(params.get('next'))
 
-  if (!loading && user) return <Navigate to={next ?? (isStaffRole(user) ? '/' : '/catalogue')} replace />
+  if (!loading && user) return <Navigate to={next ?? (isStaffRole(user) ? '/dashboard' : '/discover')} replace />
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -35,7 +35,7 @@ export function LoginPage() {
     setError(null)
     try {
       const u = await login(email.trim(), password)
-      navigate(next ?? (isStaffRole(u) ? '/' : '/catalogue'), { replace: true })
+      navigate(next ?? (isStaffRole(u) ? '/dashboard' : '/discover'), { replace: true })
     } catch (err) {
       setError(errorMessage(err))
     } finally {

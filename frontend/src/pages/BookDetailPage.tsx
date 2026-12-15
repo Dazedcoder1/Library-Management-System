@@ -17,6 +17,7 @@ import {
   Pencil,
   Plus,
   RefreshCcw,
+  ShoppingBag,
   Trash2,
   Users,
 } from 'lucide-react'
@@ -25,6 +26,7 @@ import type { BookDetail, Copy, CopyStatus, Review } from '../api/types'
 import { ApiError, errorMessage } from '../api/client'
 import { useAuth } from '../hooks/auth'
 import { useToast } from '../hooks/toast'
+import { usePrice } from '../hooks/settings'
 import { daysUntil, formatDate, formatRelative } from '../lib/format'
 import { BookCover } from '../components/BookCover'
 import { BookFileCard, CoverUploadButton } from '../components/BookFiles'
@@ -621,6 +623,7 @@ export default function BookDetailPage() {
         </div>
 
         <div className="space-y-4">
+          <PricePanel book={b} />
           <BorrowPanel book={b} />
           <BookFileCard book={b} />
         </div>
@@ -639,6 +642,46 @@ export default function BookDetailPage() {
 
       <SimilarBooks id={b.id} />
     </div>
+  )
+}
+
+/** A paid book's price, with the shop link staff set, or a plain "free to read" note for free books. */
+function PricePanel({ book }: { book: BookDetail }) {
+  const price = usePrice()
+  if (book.price == null) {
+    if (!book.readable) return null
+    return (
+      <div className="flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-100">
+        <BookOpenText className="size-5 shrink-0" />
+        <p>
+          <span className="font-semibold">Free to read.</span> This book is in the public domain, so you can read all of it here.
+        </p>
+      </div>
+    )
+  }
+  const shop = book.buyUrl && /^https:\/\//i.test(book.buyUrl) ? book.buyUrl : null
+  return (
+    <Card className="overflow-hidden border-amber-200 dark:border-amber-500/30">
+      <div className="bg-gradient-to-br from-amber-50 to-orange-50 p-5 dark:from-amber-500/10 dark:to-orange-500/10">
+        <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300">
+          <ShoppingBag className="size-3.5" /> Paid book
+        </p>
+        <p className="mt-1 text-3xl font-semibold tracking-tight text-slate-900 dark:text-white">{price(book.price)}</p>
+        <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
+          {shop ? 'Buy your own copy from the shop, or borrow one from the library below.' : 'Ask at the desk to buy a copy, or borrow one from the library below.'}
+        </p>
+        {shop && (
+          <a href={shop} target="_blank" rel="noopener noreferrer" className="mt-4 block">
+            <Button className="w-full bg-amber-500 text-amber-950 hover:bg-amber-400">
+              <ShoppingBag className="size-4" /> Buy this book <ExternalLink className="size-3.5" />
+            </Button>
+          </a>
+        )}
+      </div>
+      <Link to="/paid" className="block border-t border-amber-200/70 px-5 py-2.5 text-xs font-medium text-amber-800 hover:bg-amber-50 dark:border-amber-500/20 dark:text-amber-200 dark:hover:bg-amber-500/10">
+        More paid books →
+      </Link>
+    </Card>
   )
 }
 

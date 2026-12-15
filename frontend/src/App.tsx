@@ -26,12 +26,15 @@ const ReaderPage = lazy(() => import('./pages/ReaderPage'))
 const ShelfPage = lazy(() => import('./pages/ShelfPage'))
 const AdminPage = lazy(() => import('./pages/AdminPage'))
 const SetupPage = lazy(() => import('./pages/SetupPage'))
+const LandingPage = lazy(() => import('./pages/LandingPage'))
+const PaidBooksPage = lazy(() => import('./pages/PaidBooksPage'))
 
+/** The front door: a landing page for visitors, the dashboard for staff and Discover for members. */
 function Home() {
   const { user, loading, isStaff } = useAuth()
   if (loading) return null
-  if (user && isStaff) return <DashboardPage />
-  return <Navigate to="/discover" replace />
+  if (!user) return <LandingPage />
+  return <Navigate to={isStaff ? '/dashboard' : '/discover'} replace />
 }
 
 function Loading() {
@@ -59,10 +62,12 @@ export function App() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/books/:id/read" element={<ReaderPage />} />
+        <Route index element={<Home />} />
         <Route element={<Layout />}>
-          <Route index element={<Home />} />
+          <Route path="dashboard" element={<RequireStaff><DashboardPage /></RequireStaff>} />
           <Route path="discover" element={<DiscoverPage />} />
           <Route path="catalogue" element={<CataloguePage />} />
+          <Route path="paid" element={<PaidBooksPage />} />
           <Route path="books/new" element={<RequireStaff><BookEditorPage /></RequireStaff>} />
           <Route path="books/:id" element={<BookDetailPage />} />
           <Route path="books/:id/edit" element={<RequireStaff><BookEditorPage /></RequireStaff>} />

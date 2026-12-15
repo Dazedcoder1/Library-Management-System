@@ -314,6 +314,7 @@ export function bookSummary(r: Row) {
     averageRating: Math.round(Number(r.rating_avg) * 10) / 10,
     ratingCount: r.rating_count,
     freeOnline: gutenbergId(r.read_url) !== null,
+    price: r.price === null || r.price === undefined ? null : Number(r.price),
   }
 }
 
@@ -374,6 +375,7 @@ export async function bookDetail(db: Db, id: number, viewer: User | null, s: Set
     myLoan,
     myReview,
     readUrl: b.read_url,
+    buyUrl: b.buy_url ?? null,
     readable: s.readerEnabled && gutenbergId(b.read_url) !== null,
     favorite,
     myProgress,

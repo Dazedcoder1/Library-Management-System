@@ -11,6 +11,7 @@ import { useDebounce } from '../hooks/useDebounce'
 import { LANGUAGES, SORTS } from '../lib/constants'
 import { cn } from '../lib/cn'
 import { BookCover } from '../components/BookCover'
+import { PriceBadge } from '../components/BookTile'
 import { StarRating } from '../components/StarRating'
 import { Pagination } from '../components/Pagination'
 import { Modal } from '../components/Modal'
@@ -53,8 +54,9 @@ function BookCard({ book }: { book: BookSummary }) {
       to={`/books/${book.id}`}
       className="group flex flex-col rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
     >
-      <div className="transition duration-200 group-hover:-translate-y-1 group-hover:drop-shadow-xl">
+      <div className="relative transition duration-200 group-hover:-translate-y-1 group-hover:drop-shadow-xl">
         <BookCover title={book.title} authors={book.authors} coverUrl={book.coverUrl} />
+        <PriceBadge book={book} className="absolute right-1.5 top-1.5" />
       </div>
       <div className="mt-3 min-w-0">
         <p className="line-clamp-2 text-sm font-semibold leading-snug text-slate-900 group-hover:text-indigo-600 dark:text-slate-100 dark:group-hover:text-indigo-300">
@@ -90,8 +92,11 @@ function BookRow({ book }: { book: BookSummary }) {
           {book.ratingCount > 0 && <StarRating value={book.averageRating} />}
         </div>
       </div>
-      <div className="hidden shrink-0 self-center sm:block">
-        <Availability book={book} />
+      <div className="flex shrink-0 flex-col items-end justify-center gap-1.5">
+        <PriceBadge book={book} />
+        <span className="hidden sm:block">
+          <Availability book={book} />
+        </span>
       </div>
     </Link>
   )
@@ -220,6 +225,7 @@ export function CataloguePage() {
     genre: get('genre') || undefined,
     language: get('language') || undefined,
     available: get('available') === 'true' ? true : undefined,
+    paid: get('paid') === 'true' ? true : get('paid') === 'false' ? false : undefined,
     yearFrom: get('yearFrom') ? Number(get('yearFrom')) : undefined,
     yearTo: get('yearTo') ? Number(get('yearTo')) : undefined,
     sort: get('sort') || 'recent',
@@ -234,7 +240,7 @@ export function CataloguePage() {
   })
   const genres = useQuery({ queryKey: ['books', 'genres'], queryFn: booksApi.genres, staleTime: 5 * 60_000 })
 
-  const activeFilters = ['genre', 'language', 'available', 'yearFrom', 'yearTo'].filter((k) => get(k))
+  const activeFilters = ['genre', 'language', 'available', 'paid', 'yearFrom', 'yearTo'].filter((k) => get(k))
 
   const exportCsv = async () => {
     try {
@@ -262,6 +268,31 @@ export function CataloguePage() {
 
   const filters = (
     <div className="space-y-5">
+      <div>
+        <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Price</p>
+        <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800" role="group" aria-label="Price">
+          {[
+            { value: '', label: 'All' },
+            { value: 'false', label: 'Free' },
+            { value: 'true', label: 'Paid' },
+          ].map((o) => (
+            <button
+              key={o.value}
+              type="button"
+              aria-pressed={get('paid') === o.value}
+              onClick={() => update({ paid: o.value || null })}
+              className={cn(
+                'rounded-md py-1.5 text-sm font-medium transition',
+                get('paid') === o.value
+                  ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-white'
+                  : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white',
+              )}
+            >
+              {o.label}
+            </button>
+          ))}
+        </div>
+      </div>
       <div>
         <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Genre</p>
         <div className="flex max-h-72 flex-wrap gap-1.5 overflow-y-auto pr-1 lg:max-h-[22rem] lg:flex-col lg:flex-nowrap lg:gap-0.5">
@@ -343,7 +374,7 @@ export function CataloguePage() {
         <Button
           variant="ghost"
           size="sm"
-          onClick={() => update({ genre: null, language: null, available: null, yearFrom: null, yearTo: null })}
+          onClick={() => update({ genre: null, language: null, available: null, paid: null, yearFrom: null, yearTo: null })}
         >
           <X className="size-4" /> Clear filters
         </Button>

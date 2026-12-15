@@ -15,7 +15,7 @@ export function RegisterPage() {
   const [error, setError] = useState<string | null>(null)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
 
-  if (!loading && user) return <Navigate to="/catalogue" replace />
+  if (!loading && user) return <Navigate to="/discover" replace />
 
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }))
@@ -36,7 +36,7 @@ export function RegisterPage() {
         password: form.password,
         phone: form.phone.trim() || undefined,
       })
-      navigate('/catalogue', { replace: true })
+      navigate('/discover', { replace: true })
     } catch (err) {
       if (err instanceof ApiError && err.fieldErrors) setFieldErrors(err.fieldErrors)
       setError(errorMessage(err))

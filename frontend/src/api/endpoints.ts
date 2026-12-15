@@ -53,6 +53,8 @@ export interface BookQuery extends Query {
   genre?: string
   language?: string
   available?: boolean
+  /** true: only books with a price; false: only free books. */
+  paid?: boolean
   yearFrom?: number
   yearTo?: number
   sort?: string
