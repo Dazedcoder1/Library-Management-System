@@ -1,6 +1,8 @@
+import { currentLocale } from '../i18n'
+
 const moneyFormatters = new Map<string, Intl.NumberFormat>()
 
-export function formatMoney(amount: number | null | undefined, currency = 'INR', locale?: string): string {
+export function formatMoney(amount: number | null | undefined, currency = 'INR', locale = currentLocale()): string {
   const value = Number(amount ?? 0)
   const key = `${locale ?? ''}|${currency}`
   let fmt = moneyFormatters.get(key)
@@ -16,7 +18,7 @@ export function formatMoney(amount: number | null | undefined, currency = 'INR',
 }
 
 /** A shop price: whole amounts without decimals (₹499), others with two (₹299.50). */
-export function formatPrice(amount: number, currency = 'INR', locale?: string): string {
+export function formatPrice(amount: number, currency = 'INR', locale = currentLocale()): string {
   if (!Number.isInteger(amount)) return formatMoney(amount, currency, locale)
   try {
     return new Intl.NumberFormat(locale, { style: 'currency', currency, minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(amount)
@@ -25,14 +27,14 @@ export function formatPrice(amount: number, currency = 'INR', locale?: string): 
   }
 }
 
-export function formatDate(value: string | null | undefined, locale?: string): string {
+export function formatDate(value: string | null | undefined, locale = currentLocale()): string {
   if (!value) return '—'
   const d = new Date(value)
   if (Number.isNaN(d.getTime())) return '—'
   return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric' }).format(d)
 }
 
-export function formatDateTime(value: string | null | undefined, locale?: string): string {
+export function formatDateTime(value: string | null | undefined, locale = currentLocale()): string {
   if (!value) return '—'
   const d = new Date(value)
   if (Number.isNaN(d.getTime())) return '—'
@@ -54,7 +56,7 @@ const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
 ]
 
 /** "in 3 days", "2 hours ago", "now". */
-export function formatRelative(value: string | null | undefined, now: Date = new Date(), locale?: string): string {
+export function formatRelative(value: string | null | undefined, now: Date = new Date(), locale = currentLocale()): string {
   if (!value) return '—'
   const d = new Date(value)
   if (Number.isNaN(d.getTime())) return '—'

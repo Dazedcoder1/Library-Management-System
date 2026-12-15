@@ -7,6 +7,7 @@ import { useAuth } from '../hooks/auth'
 import { useSettings } from '../hooks/settings'
 import { useTheme, type ThemeChoice } from '../hooks/theme'
 import { InstallButton } from './OfflineBits'
+import { LanguageMenu } from './LanguageMenu'
 import { cn } from '../lib/cn'
 import { titleCase } from '../lib/format'
 import { Avatar } from './Avatar'
@@ -366,6 +367,7 @@ export function Layout() {
             </button>
             <div className="ml-auto flex items-center gap-1">
               <InstallButton />
+              <LanguageMenu />
               <ThemeToggle />
               {user && <NotificationsBell />}
               <UserMenu compact={topNav} />

@@ -1,3 +1,4 @@
+import { LanguageMenu } from '../components/LanguageMenu'
 import { InstallButton } from '../components/OfflineBits'
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -164,6 +165,7 @@ export function LandingPage() {
           </nav>
           <div className="ml-auto flex items-center gap-2">
             <InstallButton />
+            <LanguageMenu />
             <ThemeToggle />
             <Link
               to="/login"
