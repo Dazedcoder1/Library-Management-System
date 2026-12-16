@@ -76,6 +76,49 @@ describe('demo server', () => {
     expect(taken.body.message).toContain('hold shelf for Kabir')
   })
 
+  it('previews issues and returns at the desk, keeps who did what, and takes damaged copies off the shelf', async () => {
+    const admin = await login('admin@library.local', 'admin123')
+    const reg = await call('POST', '/auth/register', undefined, { fullName: 'Asha', email: 'asha@test.local', password: 'password1' })
+    const card = reg.body.user.cardNumber
+    const book = await call('POST', '/books', admin, { title: 'Desk Book', authors: 'Someone', copies: 2 })
+    const [first, second] = book.body.copies.map((c: { barcode: string }) => c.barcode)
+
+    const preview = await call('POST', '/loans/checkout/preview', admin, { cardNumber: card, barcode: first })
+    expect(preview.status).toBe(200)
+    expect(preview.body.problems).toEqual([])
+    expect(preview.body.member.fullName).toBe('Asha')
+    expect(preview.body.copy.bookTitle).toBe('Desk Book')
+    expect((await call('POST', '/loans/checkout/preview', reg.body.token, { cardNumber: card, barcode: first })).status).toBe(403)
+
+    const loan = await call('POST', '/loans/checkout', admin, { cardNumber: card, barcode: first })
+    expect(loan.body.issuedByName).toBe('Library Admin')
+    const twice = await call('POST', '/loans/checkout/preview', admin, { cardNumber: card, barcode: second })
+    expect(twice.body.problems).toEqual(['Asha already has a copy of this book on loan.'])
+    expect((await call('POST', '/loans/checkout', admin, { cardNumber: card, barcode: second })).status).toBe(409)
+
+    expect((await call('POST', `/loans/${loan.body.id}/renew`, reg.body.token)).status).toBe(200)
+    const back = await call('POST', '/loans/return/preview', admin, { barcode: first })
+    expect(back.body).toMatchObject({ daysLate: 0, overdueFine: 0, nextInLine: null })
+    expect(back.body.loan.id).toBe(loan.body.id)
+
+    expect((await call('POST', `/loans/${loan.body.id}/return`, admin, { condition: 'GOOD', damageCharge: 3 })).status).toBe(400)
+    const ret = await call('POST', `/loans/${loan.body.id}/return`, admin, { condition: 'DAMAGED', damageCharge: 40, note: 'Torn cover' })
+    expect(ret.status).toBe(200)
+    expect(ret.body.loan).toMatchObject({ returnCondition: 'DAMAGED', returnedByName: 'Library Admin' })
+    expect(ret.body.damageFine).toMatchObject({ amount: 40, reason: 'DAMAGE', note: 'Torn cover' })
+    const after = await call('GET', `/books/${book.body.id}`)
+    expect(after.body.copies.find((c: { barcode: string }) => c.barcode === first).status).toBe('DAMAGED')
+    expect((await call('POST', '/loans/return/preview', admin, { barcode: first })).body.message).toBe("This copy isn't on loan.")
+
+    const detail = await call('GET', `/loans/${loan.body.id}`, reg.body.token)
+    expect(detail.body.renewalHistory).toHaveLength(1)
+    expect(detail.body.renewalHistory[0].renewedByName).toBe('Asha')
+    expect(detail.body.fines).toHaveLength(1)
+    const ref = `TX-${String(loan.body.id).padStart(6, '0')}`
+    const found = await call('GET', `/loans?status=ALL&q=${ref}`, admin)
+    expect(found.body.content.map((l: { id: number }) => l.id)).toEqual([loan.body.id])
+  })
+
   it('gives the dashboard chart figures by range and genre, and a filtered activity feed with links', async () => {
     const admin = await login('admin@library.local', 'admin123')
     const reg = await call('POST', '/auth/register', undefined, { fullName: 'Asha', email: 'asha@test.local', password: 'password1' })

@@ -119,13 +119,20 @@ export async function unpaidTotal(db: Db, memberId: number): Promise<number> {
   return toCents(r?.total ?? 0)
 }
 
-/** Throws when the member may not borrow, renew or reserve right now. */
-export async function checkCanBorrow(db: Db, member: { id: number; full_name: string; status: string }, s: Settings) {
-  if (member.status !== 'ACTIVE') throw conflict(`${member.full_name}'s account is suspended.`)
+/** Why the member may not borrow, renew or reserve right now, or null when they may. */
+export async function borrowProblem(db: Db, member: { id: number; full_name: string; status: string }, s: Settings): Promise<string | null> {
+  if (member.status !== 'ACTIVE') return `${member.full_name}'s account is suspended.`
   const unpaid = await unpaidTotal(db, member.id)
   if (s.fineBlockThreshold > 0 && unpaid >= s.fineBlockThreshold) {
-    throw conflict(`${member.full_name} has ${money(unpaid)} ${s.currency} in unpaid fines. Fines need to be paid before borrowing.`)
+    return `${member.full_name} has ${money(unpaid)} ${s.currency} in unpaid fines. Fines need to be paid before borrowing.`
   }
+  return null
+}
+
+/** Throws when the member may not borrow, renew or reserve right now. */
+export async function checkCanBorrow(db: Db, member: { id: number; full_name: string; status: string }, s: Settings) {
+  const problem = await borrowProblem(db, member, s)
+  if (problem !== null) throw conflict(problem)
 }
 
 // ---- users ----
@@ -163,11 +170,14 @@ export async function userById(db: Db, id: number, now: Date) {
 export const LOAN_SELECT = `
   select l.*, c.barcode, b.id as book_id, b.title as book_title, b.authors as book_authors, b.cover_url,
     u.full_name as member_name, u.card_number as member_card,
+    ib.full_name as issued_by_name, rb.full_name as returned_by_name,
     exists (select 1 from holds h where h.book_id = b.id and h.status = 'WAITING') as book_has_waiting
   from loans l
   join copies c on c.id = l.copy_id
   join books b on b.id = c.book_id
-  join users u on u.id = l.member_id`
+  join users u on u.id = l.member_id
+  left join users ib on ib.id = l.issued_by
+  left join users rb on rb.id = l.returned_by`
 
 export function loanDto(r: Row, s: Settings, now: Date) {
   const active = r.status === 'ACTIVE'
@@ -198,6 +208,9 @@ export function loanDto(r: Row, s: Settings, now: Date) {
     daysOverdue: days,
     accruedFine: fromCents(accrued),
     canRenew,
+    issuedByName: r.issued_by_name ?? null,
+    returnedByName: r.returned_by_name ?? null,
+    returnCondition: r.return_condition ?? null,
   }
 }
 

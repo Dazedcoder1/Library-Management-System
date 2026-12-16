@@ -599,3 +599,19 @@ tbody > tr:nth-child(n + 9) { animation-delay: 240ms; }
 .reveal:not([data-shown='true']) .tile-in {
   animation-play-state: paused;
 }
+
+/* Printing a desk receipt: only the receipt goes to the printer. */
+#receipt-print {
+  display: none;
+}
+@media print {
+  body.printing-receipt > :not(#receipt-print) {
+    display: none !important;
+  }
+  body.printing-receipt #receipt-print {
+    display: block !important;
+    padding: 8mm 0;
+    background: #fff;
+    color: #000;
+  }
+}

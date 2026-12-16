@@ -19,7 +19,13 @@ type Role = 'ADMIN' | 'LIBRARIAN' | 'MEMBER'
 interface UserE { id: number; email: string; fullName: string; phone: string | null; role: Role; cardNumber: string; status: 'ACTIVE' | 'SUSPENDED'; createdAt: number; readingGoal?: number | null }
 interface BookE { id: number; isbn: string | null; title: string; subtitle: string | null; authors: string; publisher: string | null; publishedYear: number | null; genre: string | null; language: string | null; pages: number | null; description: string | null; coverUrl: string | null; readUrl?: string | null; price?: number | null; buyUrl?: string | null; tags: string | null; loanCount: number; ratingAvg: number; ratingCount: number; createdAt: number; updatedAt: number }
 interface CopyE { id: number; bookId: number; barcode: string; status: string; shelfLocation: string | null; acquiredAt: number }
-interface LoanE { id: number; copyId: number; memberId: number; checkedOutAt: number; dueAt: number; returnedAt: number | null; renewals: number; status: 'ACTIVE' | 'RETURNED' | 'LOST'; dueSoonNotified: boolean; overdueNotified: boolean }
+interface RenewalE { at: number; by: number | null; oldDueAt: number; newDueAt: number }
+interface LoanE {
+  id: number; copyId: number; memberId: number; checkedOutAt: number; dueAt: number; returnedAt: number | null; renewals: number
+  status: 'ACTIVE' | 'RETURNED' | 'LOST'; dueSoonNotified: boolean; overdueNotified: boolean
+  // Kept by the circulation desk; loans saved before it have none.
+  issuedBy?: number | null; returnedBy?: number | null; returnCondition?: 'GOOD' | 'DAMAGED' | 'LOST' | null; renewalLog?: RenewalE[]
+}
 interface HoldE { id: number; bookId: number; memberId: number; copyId: number | null; status: string; placedAt: number; readyAt: number | null; expiresAt: number | null }
 interface FineE { id: number; memberId: number; loanId: number | null; amount: number; reason: string; status: 'UNPAID' | 'PAID' | 'WAIVED'; note: string | null; createdAt: number; resolvedAt: number | null }
 interface ReviewE { id: number; bookId: number; memberId: number; rating: number; comment: string | null; createdAt: number }
@@ -343,13 +349,19 @@ function unpaidTotal(memberId: number) {
   return money(db().fines.filter((f) => f.memberId === memberId && f.status === 'UNPAID').reduce((a, f) => a + f.amount, 0))
 }
 
-function checkCanBorrow(member: UserE) {
+function borrowProblem(member: UserE): string | null {
   const s = db().settings
-  if (member.status !== 'ACTIVE') throw conflict(`${member.fullName}'s account is suspended.`)
+  if (member.status !== 'ACTIVE') return `${member.fullName}'s account is suspended.`
   const unpaid = unpaidTotal(member.id)
   if (s.fineBlockThreshold > 0 && unpaid >= s.fineBlockThreshold) {
-    throw conflict(`${member.fullName} has ${unpaid.toFixed(2)} ${s.currency} in unpaid fines. Fines need to be paid before borrowing.`)
+    return `${member.fullName} has ${unpaid.toFixed(2)} ${s.currency} in unpaid fines. Fines need to be paid before borrowing.`
   }
+  return null
+}
+
+function checkCanBorrow(member: UserE) {
+  const problem = borrowProblem(member)
+  if (problem) throw conflict(problem)
 }
 
 const ACTIVE_HOLD = ['WAITING', 'READY']
@@ -443,6 +455,9 @@ function loanDto(l: LoanE) {
     daysOverdue: l.status === 'LOST' ? 0 : daysOverdue(l.dueAt, end),
     accruedFine: active ? overdueFine(l.dueAt, now) : 0,
     canRenew: active && !overdue && l.renewals < s.maxRenewals && !waitingFor(book.id),
+    issuedByName: l.issuedBy ? (userById(l.issuedBy)?.fullName ?? null) : null,
+    returnedByName: l.returnedBy ? (userById(l.returnedBy)?.fullName ?? null) : null,
+    returnCondition: l.returnCondition ?? null,
   }
 }
 
@@ -554,21 +569,36 @@ function createUser(body: Record<string, unknown>, role: Role) {
   return u
 }
 
+function copyProblem(member: UserE, copy: CopyE): string | null {
+  if (copy.status === 'AVAILABLE') return null
+  if (copy.status === 'ON_HOLD_SHELF') {
+    const reserved = db().holds.find((h) => h.copyId === copy.id && h.status === 'READY')
+    return reserved && reserved.memberId !== member.id ? `This copy is on the hold shelf for ${userById(reserved.memberId)!.fullName}.` : null
+  }
+  if (copy.status === 'ON_LOAN') return 'This copy is already on loan. Return it first.'
+  return `This copy is marked ${copy.status.toLowerCase().replace(/_/g, ' ')} and can't be lent.`
+}
+
+/** Every reason this member can't take this copy now, in the order the desk checks them. */
+function lendProblems(member: UserE, copy: CopyE): string[] {
+  const s = db()
+  const problems: string[] = []
+  const borrow = borrowProblem(member)
+  if (borrow) problems.push(borrow)
+  const active = s.loans.filter((l) => l.memberId === member.id && l.status === 'ACTIVE')
+  if (active.length >= s.settings.maxActiveLoans) problems.push(`${member.fullName} already has ${active.length} books out, the most allowed.`)
+  const byCopy = copyProblem(member, copy)
+  if (byCopy) problems.push(byCopy)
+  else if (active.some((l) => copyById(l.copyId)?.bookId === copy.bookId)) problems.push(`${member.fullName} already has a copy of this book on loan.`)
+  return problems
+}
+
 function lend(member: UserE, copy: CopyE, staff: UserE) {
   const s = db()
-  checkCanBorrow(member)
-  const active = s.loans.filter((l) => l.memberId === member.id && l.status === 'ACTIVE').length
-  if (active >= s.settings.maxActiveLoans) throw conflict(`${member.fullName} already has ${active} books out, the most allowed.`)
+  const problems = lendProblems(member, copy)
+  if (problems.length) throw conflict(problems[0])
   const book = bookById(copy.bookId)!
   const memberHold = s.holds.find((h) => h.bookId === book.id && h.memberId === member.id && ACTIVE_HOLD.includes(h.status))
-  if (copy.status === 'ON_HOLD_SHELF') {
-    const reserved = s.holds.find((h) => h.copyId === copy.id && h.status === 'READY')
-    if (reserved && reserved.memberId !== member.id) throw conflict(`This copy is on the hold shelf for ${userById(reserved.memberId)!.fullName}.`)
-  } else if (copy.status === 'ON_LOAN') {
-    throw conflict('This copy is already on loan. Return it first.')
-  } else if (copy.status !== 'AVAILABLE') {
-    throw conflict(`This copy is marked ${copy.status.toLowerCase().replace('_', ' ')} and can't be lent.`)
-  }
   if (memberHold) {
     const reservedCopy = memberHold.copyId ? copyById(memberHold.copyId) : undefined
     memberHold.status = 'FULFILLED'
@@ -579,7 +609,7 @@ function lend(member: UserE, copy: CopyE, staff: UserE) {
     }
   }
   const now = Date.now()
-  const loan: LoanE = { id: nextId(s.loans), copyId: copy.id, memberId: member.id, checkedOutAt: now, dueAt: now + s.settings.loanDays * DAY, returnedAt: null, renewals: 0, status: 'ACTIVE', dueSoonNotified: false, overdueNotified: false }
+  const loan: LoanE = { id: nextId(s.loans), copyId: copy.id, memberId: member.id, checkedOutAt: now, dueAt: now + s.settings.loanDays * DAY, returnedAt: null, renewals: 0, status: 'ACTIVE', dueSoonNotified: false, overdueNotified: false, issuedBy: staff.id }
   copy.status = 'ON_LOAN'
   book.loanCount++
   s.loans.push(loan)
@@ -594,7 +624,23 @@ function newFine(memberId: number, loanId: number | null, amount: number, reason
   return f
 }
 
-function doReturn(loan: LoanE, staff: UserE) {
+interface ReturnOptions { condition: 'GOOD' | 'DAMAGED'; damageCharge: number | null; note: string | null }
+
+/** Reads the optional return details the same way the server does. */
+function returnOptions(body: Body): ReturnOptions {
+  const condition = body.condition == null || body.condition === '' ? 'GOOD' : body.condition
+  if (condition !== 'GOOD' && condition !== 'DAMAGED') throw badRequest("The request couldn't be read. Please check the values and try again.")
+  let damageCharge: number | null = null
+  if (body.damageCharge != null && body.damageCharge !== '') {
+    damageCharge = Number(body.damageCharge)
+    if (!Number.isFinite(damageCharge)) throw badRequest("The request couldn't be read. Please check the values and try again.")
+    if (damageCharge < 0.01) invalid({ damageCharge: 'Enter an amount above zero, or leave it empty' })
+    if (condition !== 'DAMAGED') invalid({ damageCharge: 'A damage charge only goes with a damaged return' })
+  }
+  return { condition, damageCharge, note: blankToNull(body.note) }
+}
+
+function doReturn(loan: LoanE, staff: UserE, opts: ReturnOptions = { condition: 'GOOD', damageCharge: null, note: null }) {
   if (loan.status !== 'ACTIVE') throw conflict('This loan has already ended.')
   const s = db().settings
   const now = Date.now()
@@ -603,6 +649,8 @@ function doReturn(loan: LoanE, staff: UserE) {
   const member = userById(loan.memberId)!
   loan.returnedAt = now
   loan.status = 'RETURNED'
+  loan.returnedBy = staff.id
+  loan.returnCondition = opts.condition
   let fine: FineE | null = null
   const amount = overdueFine(loan.dueAt, now)
   if (amount > 0) {
@@ -611,9 +659,25 @@ function doReturn(loan: LoanE, staff: UserE) {
     fine = newFine(member.id, loan.id, amount, 'OVERDUE', `${label} late`)
     notify(member.id, 'FINE', `Late fee for ${book.title}`, `A fine of ${amount.toFixed(2)} ${s.currency} was added because the book came back ${label} late.`, '/account')
   }
-  const ready = releaseCopy(copy)
-  record(staff, 'RETURN', `checked in ${book.title} from ${member.fullName}`, { type: 'BOOK', id: book.id })
-  return { loan: loanDto(loan), fine: fine ? fineDto(fine) : null, holdReadyFor: ready ? { holdId: ready.id, memberName: userById(ready.memberId)!.fullName } : null }
+  let damageFine: FineE | null = null
+  let ready: HoldE | null = null
+  if (opts.condition === 'DAMAGED') {
+    // A damaged copy goes to the repair shelf, not to the next person waiting.
+    copy.status = 'DAMAGED'
+    if (opts.damageCharge !== null) {
+      damageFine = newFine(member.id, loan.id, opts.damageCharge, 'DAMAGE', opts.note ?? `Damaged copy ${copy.barcode}`)
+      notify(member.id, 'FINE', `Damage charge for ${book.title}`, `A charge of ${damageFine.amount.toFixed(2)} ${s.currency} was added because the book came back damaged.`, '/account')
+    }
+  } else {
+    ready = releaseCopy(copy)
+  }
+  record(staff, 'RETURN', `checked in ${book.title} from ${member.fullName}${opts.condition === 'DAMAGED' ? ' (damaged)' : ''}`, { type: 'BOOK', id: book.id })
+  return {
+    loan: loanDto(loan),
+    fine: fine ? fineDto(fine) : null,
+    damageFine: damageFine ? fineDto(damageFine) : null,
+    holdReadyFor: ready ? { holdId: ready.id, memberName: userById(ready.memberId)!.fullName } : null,
+  }
 }
 
 function refreshRating(bookId: number) {
@@ -1337,39 +1401,109 @@ on('GET', '/loans', (ctx) => {
   })
   if (memberId) rows = rows.filter((l) => l.memberId === Number(memberId))
   if (text) {
+    // A transaction reference from a receipt (TX-000123) finds that loan.
+    const ref = /^tx-?0*(\d{1,12})$/i.exec(text)
     rows = rows.filter((l) => {
       const c = copyById(l.copyId)!
       const m = userById(l.memberId)!
-      return [bookById(c.bookId)!.title, m.fullName, c.barcode, m.cardNumber].some((f) => f.toLowerCase().includes(text))
+      return (ref !== null && l.id === Number(ref[1])) ||
+        [bookById(c.bookId)!.title, m.fullName, c.barcode, m.cardNumber].some((f) => f.toLowerCase().includes(text))
     })
   }
-  rows.sort(st === 'ACTIVE' || st === 'OVERDUE' ? (a, b) => a.dueAt - b.dueAt || a.id - b.id : (a, b) => b.checkedOutAt - a.checkedOutAt || b.id - a.id)
+  const sort = ctx.q.get('sort') ?? ''
+  const sign = ctx.q.get('dir') === 'asc' ? 1 : -1
+  const keyOf: Record<string, (l: LoanE) => number | string | null> = {
+    due: (l) => l.dueAt,
+    checkedOut: (l) => l.checkedOutAt,
+    returned: (l) => l.returnedAt,
+    title: (l) => lower(bookById(copyById(l.copyId)!.bookId)!.title),
+    member: (l) => lower(userById(l.memberId)!.fullName),
+  }
+  if (Object.hasOwn(keyOf, sort)) {
+    const key = keyOf[sort]
+    rows.sort((a, b) => {
+      const x = key(a)
+      const y = key(b)
+      if (x === y) return sign * (a.id - b.id)
+      if (x === null) return 1
+      if (y === null) return -1
+      return sign * (x < y ? -1 : 1)
+    })
+  } else {
+    rows.sort(st === 'ACTIVE' || st === 'OVERDUE' ? (a, b) => a.dueAt - b.dueAt || a.id - b.id : (a, b) => b.checkedOutAt - a.checkedOutAt || b.id - a.id)
+  }
   return paginate(rows, ctx.q.get('page'), ctx.q.get('size'), loanDto)
 })
-on('POST', '/loans/checkout', (ctx) => {
-  const v = requireStaff(ctx)
-  const barcode = blankToNull(ctx.body.barcode)
+/** Finds the member and copy for an issue, the same way for the preview and the checkout. */
+function checkoutParties(body: Body) {
+  const barcode = blankToNull(body.barcode)
   invalid(barcode ? {} : { barcode: 'Scan or type a barcode' })
   let member: UserE | undefined
-  if (ctx.body.memberId != null) member = requireUser(Number(ctx.body.memberId))
-  else if (blankToNull(ctx.body.cardNumber)) {
-    const card = String(ctx.body.cardNumber).trim().toLowerCase()
+  if (body.memberId != null) member = requireUser(Number(body.memberId))
+  else if (blankToNull(body.cardNumber)) {
+    const card = String(body.cardNumber).trim().toLowerCase()
     member = db().users.find((u) => u.cardNumber.toLowerCase() === card)
     if (!member) throw new HttpError(404, 'No member has this card number.')
   } else throw badRequest('Choose a member or scan their library card.')
   const copy = db().copies.find((c) => c.barcode.toLowerCase() === barcode!.toLowerCase())
   if (!copy) throw new HttpError(404, 'No copy has this barcode.')
+  return { member, copy }
+}
+on('POST', '/loans/checkout/preview', (ctx) => {
+  requireStaff(ctx)
+  const { member, copy } = checkoutParties(ctx.body)
+  const s = db().settings
+  const book = bookById(copy.bookId)!
+  const u = userDto(member)
+  return {
+    member: {
+      id: u.id, fullName: u.fullName, cardNumber: u.cardNumber, status: u.status, activeLoans: u.activeLoans,
+      overdueLoans: u.overdueLoans, outstandingFines: u.outstandingFines,
+    },
+    copy: {
+      id: copy.id, barcode: copy.barcode, status: copy.status, shelfLocation: copy.shelfLocation, bookId: book.id,
+      bookTitle: book.title, bookAuthors: book.authors, coverUrl: book.coverUrl,
+    },
+    dueAt: iso(Date.now() + s.loanDays * DAY),
+    loanDays: s.loanDays,
+    maxActiveLoans: s.maxActiveLoans,
+    fulfilsHold: db().holds.some((h) => h.bookId === book.id && h.memberId === member.id && ACTIVE_HOLD.includes(h.status)),
+    problems: lendProblems(member, copy),
+  }
+})
+on('POST', '/loans/checkout', (ctx) => {
+  const v = requireStaff(ctx)
+  const { member, copy } = checkoutParties(ctx.body)
   return created(loanDto(lend(member, copy, v)))
 })
-on('POST', '/loans/return', (ctx) => {
-  const v = requireStaff(ctx)
-  const barcode = blankToNull(ctx.body.barcode)
+function activeLoanByBarcode(body: Body) {
+  const barcode = blankToNull(body.barcode)
   invalid(barcode ? {} : { barcode: 'Scan or type a barcode' })
   const copy = db().copies.find((c) => c.barcode.toLowerCase() === barcode!.toLowerCase())
   if (!copy) throw new HttpError(404, 'No copy has this barcode.')
   const loan = db().loans.find((l) => l.copyId === copy.id && l.status === 'ACTIVE')
   if (!loan) throw conflict("This copy isn't on loan.")
-  return doReturn(loan, v)
+  return loan
+}
+on('POST', '/loans/return/preview', (ctx) => {
+  requireStaff(ctx)
+  const loan = activeLoanByBarcode(ctx.body)
+  const now = Date.now()
+  const bookId = copyById(loan.copyId)!.bookId
+  const next = db().holds
+    .filter((h) => h.bookId === bookId && h.status === 'WAITING')
+    .sort((a, b) => a.placedAt - b.placedAt || a.id - b.id)[0]
+  return {
+    loan: loanDto(loan),
+    daysLate: daysOverdue(loan.dueAt, now),
+    overdueFine: overdueFine(loan.dueAt, now),
+    nextInLine: next ? userById(next.memberId)!.fullName : null,
+  }
+})
+on('POST', '/loans/return', (ctx) => {
+  const v = requireStaff(ctx)
+  const opts = returnOptions(ctx.body)
+  return doReturn(activeLoanByBarcode(ctx.body), v, opts)
 })
 const requireLoan = (id: number) => {
   const l = db().loans.find((x) => x.id === id)
@@ -1388,13 +1522,30 @@ on('POST', '/loans/:id/renew', (ctx, id) => {
   if (loan.renewals >= s.maxRenewals) throw conflict(`This book has been renewed the most times allowed (${s.maxRenewals}).`)
   if (waitingFor(book.id)) throw conflict("Someone is waiting for this book, so it can't be renewed.")
   checkCanBorrow(userById(loan.memberId)!)
+  const oldDueAt = loan.dueAt
   loan.dueAt += s.renewalDays * DAY
+  loan.renewalLog = [...(loan.renewalLog ?? []), { at: Date.now(), by: v.id, oldDueAt, newDueAt: loan.dueAt }]
   loan.renewals++
   loan.dueSoonNotified = false
   record(v, 'RENEW', own ? `renewed ${book.title}` : `renewed ${book.title} for ${userById(loan.memberId)!.fullName}`, { type: 'BOOK', id: book.id })
   return loanDto(loan)
 })
-on('POST', '/loans/:id/return', (ctx, id) => doReturn(requireLoan(id), requireStaff(ctx)))
+on('POST', '/loans/:id/return', (ctx, id) => {
+  const v = requireStaff(ctx)
+  return doReturn(requireLoan(id), v, returnOptions(ctx.body))
+})
+on('GET', '/loans/:id', (ctx, id) => {
+  const v = requireViewer(ctx)
+  const loan = db().loans.find((x) => x.id === id)
+  if (!loan || (!isStaff(v) && loan.memberId !== v.id)) throw notFound('Loan')
+  return {
+    ...loanDto(loan),
+    renewalHistory: (loan.renewalLog ?? []).map((r) => ({
+      renewedAt: iso(r.at), renewedByName: r.by ? (userById(r.by)?.fullName ?? null) : null, oldDueAt: iso(r.oldDueAt), newDueAt: iso(r.newDueAt),
+    })),
+    fines: db().fines.filter((f) => f.loanId === loan.id).sort((a, b) => a.createdAt - b.createdAt || a.id - b.id).map(fineDto),
+  }
+})
 on('POST', '/loans/:id/lost', (ctx, id) => {
   const v = requireStaff(ctx)
   const s = db().settings
@@ -1405,6 +1556,8 @@ on('POST', '/loans/:id/lost', (ctx, id) => {
   const member = userById(loan.memberId)!
   loan.status = 'LOST'
   loan.returnedAt = Date.now()
+  loan.returnedBy = v.id
+  loan.returnCondition = 'LOST'
   copy.status = 'LOST'
   if (s.lostItemFee > 0) {
     newFine(member.id, loan.id, s.lostItemFee, 'LOST', `Lost copy ${copy.barcode}`)
