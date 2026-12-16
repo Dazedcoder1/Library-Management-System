@@ -4,6 +4,21 @@ import type { Row } from '../translate'
 // the reader, shelf, goals, account and the librarian. [English, Hindi, Bengali].
 export const READER: Row[] = [
   // Landing page
+  // Editorial landing page
+  ["‘A library that never closes: thousands of books, free to read and open to everyone.’", "‘एक लाइब्रेरी जो कभी बंद नहीं होती: हज़ारों किताबें, पढ़ने के लिए मुफ़्त और सबके लिए खुली।’", "‘এমন এক লাইব্রেরি যা কখনো বন্ধ হয় না: হাজার হাজার বই, বিনামূল্যে পড়ার, সবার জন্য খোলা।’"],
+  ["Read the classics", "क्लासिक किताबें पढ़ें", "ক্লাসিক বই পড়ুন"],
+  ["free", "मुफ़्त", "বিনামূল্যে"],
+  ["Start reading", "पढ़ना शुरू करें", "পড়া শুরু করুন"],
+  ["What we offer", "हम क्या देते हैं", "আমরা যা দিই"],
+  ["Listen, highlight and keep notes", "सुनें, हाइलाइट करें और नोट्स रखें", "শুনুন, হাইলাইট করুন আর নোট রাখুন"],
+  ["Have a chapter read aloud, mark the lines you love and share them as quote pictures.", "कोई अध्याय पढ़कर सुनें, पसंदीदा पंक्तियाँ चिह्नित करें और उन्हें उद्धरण की तस्वीरों के रूप में साझा करें।", "কোনো অধ্যায় পড়ে শোনান, প্রিয় লাইনগুলো চিহ্নিত করুন আর উদ্ধৃতির ছবি হিসেবে শেয়ার করুন।"],
+  ["Popular books", "लोकप्रिय किताबें", "জনপ্রিয় বই"],
+  ["See all books", "सभी किताबें देखें", "সব বই দেখুন"],
+  ["See all free books", "सभी मुफ़्त किताबें देखें", "সব বিনামূল্যের বই দেখুন"],
+  ["See all paid books", "सभी पैसे वाली किताबें देखें", "সব কেনার বই দেখুন"],
+  ["Sections", "सेक्शन", "বিভাগ"],
+  ["Footer", "फ़ुटर", "ফুটার"],
+  ["Account", "खाता", "অ্যাকাউন্ট"],
   ["Your library,", "आपकी लाइब्रेरी,", "আপনার লাইব্রেরি,"],
   ["open every hour", "हर घंटे खुली", "সব সময় খোলা"],
   ["Read {0} classics free in your browser, borrow print copies, and find newer titles in the paid books section.", "अपने ब्राउज़र में {0} क्लासिक किताबें मुफ़्त पढ़ें, छपी हुई प्रतियाँ उधार लें, और नई किताबें पैसे वाली किताबों के सेक्शन में पाएँ।", "ব্রাউজারে {0}টি ক্লাসিক বই বিনামূল্যে পড়ুন, ছাপা কপি ধার নিন, আর নতুন বই পাবেন কেনার বইয়ের বিভাগে।"],

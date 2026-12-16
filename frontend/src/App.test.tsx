@@ -132,7 +132,7 @@ describe('App', () => {
       '/api/books/genres': [{ genre: 'Technology', count: 1 }],
     })
     renderAt('/')
-    expect(await screen.findByRole('heading', { name: /Your library/ })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /City Library/ })).toBeInTheDocument()
     expect(screen.getAllByRole('link', { name: /Join free|Create a free account/ })[0]).toHaveAttribute('href', '/register')
     expect(screen.getAllByRole('link', { name: /Paid books/ }).some((a) => a.getAttribute('href') === '/paid')).toBe(true)
     expect((await screen.findAllByText('₹899')).length).toBeGreaterThan(0)
