@@ -148,7 +148,7 @@ describe('App', () => {
     })
     renderAt('/')
     expect(await screen.findByRole('link', { name: /Atomic Habits/ })).toBeInTheDocument()
-    expect(screen.getAllByRole('link', { name: /Dashboard/ })[0]).toHaveAttribute('href', '/dashboard')
+    expect(screen.getAllByRole('link', { name: /Overview/ })[0]).toHaveAttribute('href', '/dashboard')
   })
 
   it('shows a book page with the hold button and the member’s loan', async () => {

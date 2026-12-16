@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { librarianApi } from '../api/endpoints'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { BookHeart, BookOpen, ChevronDown, LogIn, LogOut, Megaphone, Menu, Monitor, Moon, Search, Sun, UserRound, X } from 'lucide-react'
+import { BookHeart, BookOpen, ChevronDown, Keyboard, LogIn, LogOut, Megaphone, Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Search, Sun, UserRound, X } from 'lucide-react'
 import { useAuth } from '../hooks/auth'
 import { useSettings } from '../hooks/settings'
 import { useTheme, type ThemeChoice } from '../hooks/theme'
@@ -14,13 +14,27 @@ import { Avatar } from './Avatar'
 import { CommandPalette } from './CommandPalette'
 import { NotificationsBell } from './NotificationsBell'
 import { navItems, type NavItem } from './nav'
+import { Breadcrumbs } from './Breadcrumbs'
+import { ShortcutsDialog, isTyping } from './ShortcutsDialog'
+import { inSection, shortcutFor, visibleStaffNav, type NavAccess } from './staffNav'
 import { Button } from './ui'
+
+function useLibrarianOn(): boolean {
+  const librarian = useQuery({ queryKey: ['librarian'], queryFn: librarianApi.status, staleTime: 10 * 60_000, retry: false })
+  return !!librarian.data?.enabled
+}
+
+/** What a staff member may open: admins see the admin pages, and the AI librarian only while it's on. */
+export function useNavAccess(): NavAccess {
+  const { isAdmin } = useAuth()
+  return { isAdmin, librarianOn: useLibrarianOn() }
+}
 
 function useVisibleNav(): NavItem[] {
   const { user, isStaff, isAdmin } = useAuth()
-  const librarian = useQuery({ queryKey: ['librarian'], queryFn: librarianApi.status, staleTime: 10 * 60_000, retry: false })
+  const librarianOn = useLibrarianOn()
   return navItems.filter((n) => {
-    if (n.librarian && !librarian.data?.enabled) return false
+    if (n.librarian && !librarianOn) return false
     if (n.staff && !isStaff) return false
     if (n.admin && !isAdmin) return false
     if (n.auth && !user) return false
@@ -28,17 +42,18 @@ function useVisibleNav(): NavItem[] {
   })
 }
 
-export function Brand() {
+export function Brand({ compact = false }: { compact?: boolean } = {}) {
   const { libraryName } = useSettings()
   return (
     <Link
       to="/"
+      title={compact ? `Shelfwise · ${libraryName}` : undefined}
       className="group/brand flex items-center gap-2.5 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
     >
       <span className="flex size-9 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 via-indigo-700 to-violet-800 text-white shadow-md shadow-indigo-600/30 transition-transform duration-500 group-hover/brand:-rotate-6 group-hover/brand:scale-110">
         <BookOpen className="size-5" />
       </span>
-      <span className="min-w-0 leading-tight">
+      <span className={cn('min-w-0 leading-tight', compact && 'sr-only')}>
         <span className="block text-sm font-semibold text-slate-900 dark:text-white">Shelfwise</span>
         <span className="block truncate text-[11px] text-slate-500 dark:text-slate-400">{libraryName}</span>
       </span>
@@ -113,6 +128,52 @@ function SideNav({ onNavigate }: { onNavigate?: () => void }) {
   )
 }
 
+/** The staff sidebar: the workspace sections in the plan's order, then reading pages, then administration. */
+function StaffSideNav({ collapsed = false, onNavigate }: { collapsed?: boolean; onNavigate?: () => void }) {
+  const access = useNavAccess()
+  const { pathname } = useLocation()
+  return (
+    <nav className="flex flex-col gap-5" aria-label="Main">
+      {visibleStaffNav(access).map((group, gi) => (
+        <div key={group.label}>
+          {collapsed ? (
+            gi > 0 && <div className="mx-2 mb-3 border-t border-slate-200 dark:border-slate-800" aria-hidden />
+          ) : (
+            <p className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-400 dark:text-slate-500">{group.label}</p>
+          )}
+          <ul className="flex flex-col gap-0.5">
+            {group.items.map((item) => {
+              const active = inSection(item, pathname)
+              return (
+                <li key={item.to}>
+                  <Link
+                    to={item.to}
+                    onClick={onNavigate}
+                    aria-current={active ? 'page' : undefined}
+                    title={collapsed ? item.label : undefined}
+                    className={cn(
+                      'relative flex items-center gap-3 rounded-lg py-2 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500',
+                      collapsed ? 'justify-center px-0' : 'px-3',
+                      active
+                        ? 'bg-indigo-50 text-indigo-700 before:absolute before:inset-y-1.5 before:left-0 before:w-[3px] before:rounded-full before:bg-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-200 dark:before:bg-indigo-400'
+                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/70 dark:hover:text-white',
+                    )}
+                  >
+                    <item.icon className="size-[18px] shrink-0" aria-hidden />
+                    <span className={cn('truncate', collapsed && 'sr-only')}>{item.label}</span>
+                  </Link>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      ))}
+    </nav>
+  )
+}
+
+const SIDEBAR_KEY = 'shelfwise.sidebar.collapsed'
+
 const themeOptions: { value: ThemeChoice; label: string; icon: typeof Sun }[] = [
   { value: 'light', label: 'Light', icon: Sun },
   { value: 'dark', label: 'Dark', icon: Moon },
@@ -139,7 +200,7 @@ export function ThemeToggle({ className }: { className?: string } = {}) {
   )
 }
 
-function UserMenu({ compact = false }: { compact?: boolean }) {
+function UserMenu({ compact = false, onShortcuts }: { compact?: boolean; onShortcuts?: () => void }) {
   const { user, logout } = useAuth()
   const { theme, setTheme } = useTheme()
   const navigate = useNavigate()
@@ -203,6 +264,18 @@ function UserMenu({ compact = false }: { compact?: boolean }) {
           >
             <BookHeart className="size-4" /> My shelf
           </Link>
+          {onShortcuts && (
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false)
+                onShortcuts()
+              }}
+              className="flex w-full items-center gap-2 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              <Keyboard className="size-4" /> Keyboard shortcuts
+            </button>
+          )}
           <div className="px-4 py-2">
             <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-slate-400">Theme</p>
             <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
@@ -267,12 +340,24 @@ function Announcement() {
 
 export function Layout() {
   const { user, isStaff } = useAuth()
+  const access = useNavAccess()
+  const navigate = useNavigate()
   const [drawer, setDrawer] = useState(false)
   const [palette, setPalette] = useState(false)
+  const [shortcuts, setShortcuts] = useState(false)
+  const closeShortcuts = useCallback(() => setShortcuts(false), [])
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem(SIDEBAR_KEY) === 'true')
   const location = useLocation()
-  const mobileItems = useVisibleNav()
-    .filter((n) => n.mobile === true || (n.mobile === 'members' && !isStaff))
-    .slice(0, 5)
+  const memberItems = useVisibleNav()
+  const mobileItems: { to: string; label: string; icon: NavItem['icon'] }[] = isStaff
+    ? visibleStaffNav(access).flatMap((g) => g.items).filter((i) => i.mobile).map((i) => ({ ...i, label: i.short ?? i.label }))
+    : memberItems.filter((n) => n.mobile === true || n.mobile === 'members').slice(0, 5)
+
+  const toggleCollapsed = () =>
+    setCollapsed((c) => {
+      localStorage.setItem(SIDEBAR_KEY, String(!c))
+      return !c
+    })
 
   useEffect(() => setDrawer(false), [location.pathname])
 
@@ -287,6 +372,34 @@ export function Layout() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  // Staff shortcuts: "g" then a letter jumps to a section, "?" lists them all.
+  useEffect(() => {
+    if (!isStaff) return
+    let pendingSince = 0
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return
+      if (e.key === '?') {
+        e.preventDefault()
+        setShortcuts(true)
+        return
+      }
+      if (e.key === 'g' && !pendingSince) {
+        pendingSince = Date.now()
+        return
+      }
+      const waited = Date.now() - pendingSince
+      pendingSince = 0
+      if (waited > 1500) return
+      const target = shortcutFor(e.key, access)
+      if (target) {
+        e.preventDefault()
+        navigate(target.to)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [isStaff, access.isAdmin, access.librarianOn, navigate])
+
   const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
   // Members and visitors get a simple bar across the top; staff keep the sidebar with their tools.
   const topNav = !isStaff
@@ -295,12 +408,33 @@ export function Layout() {
     <div className="min-h-dvh bg-slate-50 dark:bg-slate-950">
       {/* Desktop sidebar */}
       {!topNav && (
-        <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-slate-200 bg-white px-4 py-5 lg:flex dark:border-slate-800 dark:bg-slate-900">
-          <Brand />
-          <div className="mt-8 flex-1 overflow-y-auto">
-            <SideNav />
+        <aside
+          className={cn(
+            'fixed inset-y-0 left-0 z-30 hidden flex-col border-r border-slate-200 bg-white py-5 transition-[width] duration-300 lg:flex dark:border-slate-800 dark:bg-slate-900',
+            collapsed ? 'w-[4.5rem] px-2.5' : 'w-64 px-4',
+          )}
+          aria-label="Staff sidebar"
+        >
+          <div className={cn(collapsed && 'flex justify-center')}>
+            <Brand compact={collapsed} />
           </div>
-          <p className="px-3 text-[11px] text-slate-400">Shelfwise · Library management</p>
+          <div className="mt-7 flex-1 overflow-y-auto overflow-x-hidden">
+            <StaffSideNav collapsed={collapsed} />
+          </div>
+          <button
+            type="button"
+            onClick={toggleCollapsed}
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            className={cn(
+              'mt-3 flex items-center gap-3 rounded-lg py-2 text-sm text-slate-500 hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white',
+              collapsed ? 'justify-center px-0' : 'px-3',
+            )}
+          >
+            {collapsed ? <PanelLeftOpen className="size-[18px]" /> : <PanelLeftClose className="size-[18px]" />}
+            <span className={cn(collapsed && 'sr-only')}>Collapse</span>
+          </button>
         </aside>
       )}
 
@@ -321,13 +455,13 @@ export function Layout() {
               </button>
             </div>
             <div className="mt-6 flex-1 overflow-y-auto">
-              <SideNav onNavigate={() => setDrawer(false)} />
+              {isStaff ? <StaffSideNav onNavigate={() => setDrawer(false)} /> : <SideNav onNavigate={() => setDrawer(false)} />}
             </div>
           </aside>
         </div>
       )}
 
-      <div className={cn('flex min-h-dvh flex-col', !topNav && 'lg:pl-64')}>
+      <div className={cn('flex min-h-dvh flex-col transition-[padding] duration-300', !topNav && (collapsed ? 'lg:pl-[4.5rem]' : 'lg:pl-64'))}>
         <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/80 backdrop-blur-md dark:border-slate-800 dark:bg-slate-950/80">
           <div className={cn('flex h-16 items-center gap-3 px-4 sm:px-6', topNav && 'mx-auto max-w-7xl lg:px-8')}>
             <button
@@ -373,13 +507,14 @@ export function Layout() {
               <LanguageMenu />
               <ThemeToggle />
               {user && <NotificationsBell />}
-              <UserMenu compact={topNav} />
+              <UserMenu compact={topNav} onShortcuts={isStaff ? () => setShortcuts(true) : undefined} />
             </div>
           </div>
         </header>
 
         <Announcement />
         <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-28 pt-6 sm:px-6 lg:px-8 lg:pb-12">
+          {isStaff && <Breadcrumbs access={access} />}
           <div key={location.pathname} className="animate-page-in">
             <Outlet />
           </div>
@@ -417,6 +552,7 @@ export function Layout() {
       )}
 
       <CommandPalette open={palette} onClose={() => setPalette(false)} />
+      {isStaff && <ShortcutsDialog open={shortcuts} onClose={closeShortcuts} access={access} isMac={isMac} />}
     </div>
   )
 }

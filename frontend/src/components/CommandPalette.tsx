@@ -9,6 +9,7 @@ import { useDebounce } from '../hooks/useDebounce'
 import { cn } from '../lib/cn'
 import { BookCover } from './BookCover'
 import { navItems } from './nav'
+import { visibleStaffNav } from './staffNav'
 
 interface Item {
   key: string
@@ -50,11 +51,13 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   const items = useMemo<Item[]>(() => {
     const out: Item[] = []
     const lower = q.toLowerCase()
-    for (const n of navItems) {
-      if (n.librarian && !librarian.data?.enabled) continue
-      if (n.staff && !isStaff) continue
-      if (n.admin && !isAdmin) continue
-      if (n.auth && !user) continue
+    // Staff see their workspace's names (Circulation desk, Reservations); members see the reader's.
+    const pages = isStaff
+      ? visibleStaffNav({ isAdmin, librarianOn: !!librarian.data?.enabled }).flatMap((g) => g.items)
+      : navItems.filter(
+          (n) => !(n.librarian && !librarian.data?.enabled) && !n.staff && !(n.admin && !isAdmin) && !(n.auth && !user),
+        )
+    for (const n of pages) {
       if (!lower || n.label.toLowerCase().includes(lower)) {
         out.push({ key: `nav-${n.to}`, group: 'Go to', label: n.label, to: n.to, icon: <n.icon className="size-4" /> })
       }

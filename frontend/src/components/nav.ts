@@ -33,7 +33,7 @@ export interface NavItem {
 }
 
 export const navItems: NavItem[] = [
-  { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, staff: true, mobile: true },
+  { to: '/dashboard', label: 'Overview', icon: LayoutDashboard, staff: true, mobile: true },
   { to: '/discover', label: 'Discover', icon: Compass, mobile: 'members' },
   { to: '/catalogue', label: 'Browse', icon: Library, mobile: true },
   { to: '/paid', label: 'Paid books', icon: ShoppingBag, mobile: 'members' },
