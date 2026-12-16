@@ -282,7 +282,7 @@ export default function CirculationPage() {
   return (
     <>
       <PageHeader title="Circulation desk" description="Lend and return books, renew loans and keep an eye on what's overdue." />
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <CheckoutPanel initialBarcode={params.get('barcode') ?? ''} autoFocus={params.get('focus') === 'checkout'} />
         <ReturnPanel autoFocus={params.get('focus') === 'return'} />
       </div>

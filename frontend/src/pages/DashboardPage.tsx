@@ -276,7 +276,7 @@ export default function DashboardPage() {
               <Summary label="New members" value={a?.summary.newMembers} />
             </div>
 
-            <div className="mt-4 grid gap-6 xl:grid-cols-3">
+            <div className="mt-4 grid grid-cols-1 gap-6 xl:grid-cols-3">
               <ChartFigure
                 className="xl:col-span-2"
                 title="Daily checkouts and returns"
@@ -420,7 +420,7 @@ export default function DashboardPage() {
               </ChartFigure>
             </div>
 
-            <div className="mt-6 grid gap-6 lg:grid-cols-3">
+            <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
               <Card>
                 <CardHeader title="Popular books" description="Most checked out in this range" />
                 <RankedList
