@@ -28,13 +28,15 @@ export function InstallButton({ className }: { className?: string }) {
     <>
       <button
         type="button"
+        aria-label="Install app"
+        title="Install app"
         onClick={() => (canPrompt ? void install() : setHelp(true))}
         className={
           className ??
-          'inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-indigo-600 hover:bg-indigo-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-indigo-300 dark:hover:bg-indigo-500/10'
+          'inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-sm font-medium text-indigo-600 hover:bg-indigo-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-indigo-300 dark:hover:bg-indigo-500/10'
         }
       >
-        <Download className="size-4" /> <span className="hidden sm:inline">Install app</span>
+        <Download className="size-4" /> <span className="hidden xl:inline">Install app</span>
       </button>
       <Modal open={help} onClose={() => setHelp(false)} title="Add Shelfwise to your Home Screen">
         <ol className="space-y-3 text-sm text-slate-600 dark:text-slate-300">
