@@ -76,6 +76,43 @@ describe('demo server', () => {
     expect(taken.body.message).toContain('hold shelf for Kabir')
   })
 
+  it('gives the dashboard chart figures by range and genre, and a filtered activity feed with links', async () => {
+    const admin = await login('admin@library.local', 'admin123')
+    const reg = await call('POST', '/auth/register', undefined, { fullName: 'Asha', email: 'asha@test.local', password: 'password1' })
+    const book = await call('POST', '/books', admin, { title: 'Chart Book', authors: 'Someone', genre: 'Demo Charts', copies: 2 })
+    await call('POST', '/loans/checkout', admin, { cardNumber: reg.body.user.cardNumber, barcode: book.body.copies[0].barcode })
+
+    const all = await call('GET', '/dashboard/analytics', admin)
+    expect(all.status).toBe(200)
+    expect(all.body.days).toHaveLength(30)
+    expect(all.body.months).toHaveLength(12)
+    expect(all.body.inventory.map((s: { status: string }) => s.status)).toEqual(['AVAILABLE', 'ON_LOAN', 'ON_HOLD_SHELF', 'DAMAGED', 'LOST', 'WITHDRAWN'])
+    expect(all.body.summary.newMembers).toBeGreaterThanOrEqual(1)
+
+    const poetry = await call('GET', '/dashboard/analytics?genre=Demo%20Charts', admin)
+    expect(poetry.body.genre).toBe('Demo Charts')
+    expect(poetry.body.summary.checkouts).toBe(1)
+    expect(poetry.body.popularBooks).toEqual([expect.objectContaining({ bookId: book.body.id, loans: 1 })])
+    expect(poetry.body.activeMembers).toEqual([{ memberId: reg.body.user.id, name: 'Asha', loans: 1 }])
+    expect(poetry.body.genres.find((g: { genre: string }) => g.genre === 'Demo Charts')).toEqual({ genre: 'Demo Charts', titles: 1, checkouts: 1 })
+
+    const week = await call('GET', `/dashboard/analytics?from=${all.body.days[23].date}&to=${all.body.to}`, admin)
+    expect(week.body.days).toHaveLength(7)
+    expect((await call('GET', '/dashboard/analytics?from=2026-02-01&to=2026-01-01', admin)).status).toBe(400)
+    expect((await call('GET', '/dashboard/analytics?from=junk', admin)).status).toBe(400)
+
+    const loans = await call('GET', '/dashboard/activity?category=circulation', admin)
+    expect(loans.body[0]).toMatchObject({ action: 'CHECKOUT', entityType: 'BOOK', entityId: book.body.id })
+    const members = await call('GET', '/dashboard/activity?category=members', admin)
+    expect(members.body.every((a: { action: string }) => ['REGISTER', 'MEMBER_ADDED', 'MEMBER_SUSPENDED', 'MEMBER_REACTIVATED'].includes(a.action))).toBe(true)
+    expect(members.body[0]).toMatchObject({ entityType: 'MEMBER', entityId: reg.body.user.id })
+    expect((await call('GET', '/dashboard/activity?category=toString', admin)).status).toBe(400)
+
+    const member = await login('member@library.local', 'member123')
+    expect((await call('GET', '/dashboard/analytics', member)).status).toBe(403)
+    expect((await call('GET', '/dashboard/activity', member)).status).toBe(403)
+  })
+
   it('keeps changes across a reload of the data', async () => {
     const reg = await call('POST', '/auth/register', undefined, { fullName: 'Asha', email: 'asha@test.local', password: 'password1' })
     expect(reg.status).toBe(201)

@@ -75,10 +75,14 @@ export function truncate(s: string, max: number) {
 }
 
 /** Adds a line to the audit trail. Details read as a phrase after the actor's name. */
-export async function record(db: Db, actor: User | null, action: string, details: string, now: Date) {
+/** What an activity is about, for a link from the staff overview. */
+export type About = { type: 'BOOK' | 'MEMBER'; id: number }
+
+export async function record(db: Db, actor: User | null, action: string, details: string, now: Date, about?: About) {
   await db.query(
-    'insert into activities (actor_id, actor_name, action, details, created_at) values ($1, $2, $3, $4, $5)',
-    [actor?.id ?? null, actor?.full_name ?? 'System', action, truncate(details, 500), now],
+    `insert into activities (actor_id, actor_name, action, details, created_at, entity_type, entity_id)
+     values ($1, $2, $3, $4, $5, $6, $7)`,
+    [actor?.id ?? null, actor?.full_name ?? 'System', action, truncate(details, 500), now, about?.type ?? null, about?.id ?? null],
   )
 }
 

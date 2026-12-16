@@ -10,6 +10,7 @@ import type {
   Copy,
   CopyStatus,
   Dashboard,
+  DashboardAnalytics,
   Fine,
   FineReason,
   Hold,
@@ -22,6 +23,7 @@ import type {
   Role,
   Settings,
   User,
+  ActivityCategory,
   ActivityEntry,
   AdminOverview,
   AdminReview,
@@ -170,6 +172,8 @@ export const notificationsApi = {
 
 export const dashboardApi = {
   get: () => http.get<Dashboard>('/dashboard'),
+  analytics: (query: { from?: string; to?: string; genre?: string }) => http.get<DashboardAnalytics>('/dashboard/analytics', query),
+  activity: (category: ActivityCategory, limit = 20) => http.get<ActivityEntry[]>('/dashboard/activity', { category, limit }),
 }
 
 export const readingApi = {

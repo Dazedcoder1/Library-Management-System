@@ -150,13 +150,13 @@ export function adminRoutes(app: Hono<AppEnv>) {
           await db.tx(async (tx) => {
             const b = await requireBook(tx, id)
             await tx.query('update books set genre = $2, updated_at = $3 where id = $1', [id, genre!.trim(), now()])
-            await record(tx, actor, 'BOOK_UPDATED', `moved ${b.title} to ${genre!.trim()}`, now())
+            await record(tx, actor, 'BOOK_UPDATED', `moved ${b.title} to ${genre!.trim()}`, now(), { type: 'BOOK', id })
           })
         } else {
           await db.tx(async (tx) => {
             const b = await requireBook(tx, id)
             await addCopies(tx, id, 1, null, await loadSettings(tx), now())
-            await record(tx, actor, 'COPIES_ADDED', `added 1 copy of ${b.title}`, now())
+            await record(tx, actor, 'COPIES_ADDED', `added 1 copy of ${b.title}`, now(), { type: 'BOOK', id })
           })
         }
         done++
@@ -212,7 +212,7 @@ export function adminRoutes(app: Hono<AppEnv>) {
     const detail = await db.tx(async (tx) => {
       const s = await loadSettings(tx)
       const id = await createBook(tx, input, actor, s, now())
-      await record(tx, actor, 'BOOK_IMPORTED', `added ${r.title} from Project Gutenberg`, now())
+      await record(tx, actor, 'BOOK_IMPORTED', `added ${r.title} from Project Gutenberg`, now(), { type: 'BOOK', id })
       return bookDetail(tx, id, actor, s, now())
     })
     return c.json(detail, 201)
@@ -220,5 +220,8 @@ export function adminRoutes(app: Hono<AppEnv>) {
 }
 
 export function activityDto(a: Record<string, unknown>) {
-  return { id: a.id, actorName: a.actor_name, action: a.action, details: a.details, createdAt: a.created_at }
+  return {
+    id: a.id, actorName: a.actor_name, action: a.action, details: a.details, createdAt: a.created_at,
+    entityType: a.entity_type ?? null, entityId: a.entity_id ?? null,
+  }
 }

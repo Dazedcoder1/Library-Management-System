@@ -111,7 +111,7 @@ export function bookRoutes(app: Hono<AppEnv>) {
       const existing = await one(tx, 'select * from books where id = $1 for update', [id])
       if (!existing) throw notFound('Book')
       drop = await updateBook(tx, existing, input, now())
-      await record(tx, actor, 'BOOK_UPDATED', `updated ${input.title.trim()}`, now())
+      await record(tx, actor, 'BOOK_UPDATED', `updated ${input.title.trim()}`, now(), { type: 'BOOK', id })
       return bookDetail(tx, id, actor, await loadSettings(tx), now())
     })
     await dropStored(storage, [drop])
@@ -139,7 +139,7 @@ export function bookRoutes(app: Hono<AppEnv>) {
       const b = await requireBook(tx, id)
       const s = await loadSettings(tx)
       const ids = await addCopies(tx, id, n!, shelf, s, now())
-      await record(tx, actor, 'COPIES_ADDED', `added ${n} ${n === 1 ? 'copy' : 'copies'} of ${b.title}`, now())
+      await record(tx, actor, 'COPIES_ADDED', `added ${n} ${n === 1 ? 'copy' : 'copies'} of ${b.title}`, now(), { type: 'BOOK', id })
       return tx.query(`${COPY_SELECT} where c.id = any($1::bigint[]) order by c.id`, [ids])
     })
     return c.json(copies.map(copyDto), 201)
@@ -163,7 +163,7 @@ export function bookRoutes(app: Hono<AppEnv>) {
         await tx.query('update copies set status = $2 where id = $1', [id, status])
         if (status === 'AVAILABLE') await releaseCopy(tx, id, await loadSettings(tx), now())
         await record(tx, actor, 'COPY_STATUS',
-          `marked copy ${cp.barcode} of ${cp.title} as ${status.toLowerCase().replace(/_/g, ' ')}`, now())
+          `marked copy ${cp.barcode} of ${cp.title} as ${status.toLowerCase().replace(/_/g, ' ')}`, now(), { type: 'BOOK', id: cp.book_id })
       }
       if (shelf !== null) await tx.query('update copies set shelf_location = $2 where id = $1', [id, blankToNull(shelf)])
       return one(tx, `${COPY_SELECT} where c.id = $1`, [id])
@@ -184,7 +184,7 @@ export function bookRoutes(app: Hono<AppEnv>) {
       }
       await unreadyHoldOnCopy(tx, id)
       await tx.query('delete from copies where id = $1', [id])
-      await record(tx, actor, 'COPY_DELETED', `deleted copy ${cp.barcode} of ${cp.title}`, now())
+      await record(tx, actor, 'COPY_DELETED', `deleted copy ${cp.barcode} of ${cp.title}`, now(), { type: 'BOOK', id: cp.book_id })
     })
     return c.body(null, 204)
   })

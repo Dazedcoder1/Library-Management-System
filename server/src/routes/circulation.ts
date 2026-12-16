@@ -58,7 +58,7 @@ async function lend(db: Db, member: User, copyId: number, actor: User, s: Settin
     [copy.id, member.id, now, plusDays(now, s.loanDays)])
   await db.query("update copies set status = 'ON_LOAN' where id = $1", [copy.id])
   await db.query('update books set loan_count = loan_count + 1 where id = $1', [copy.book_id])
-  await record(db, actor, 'CHECKOUT', `checked out ${copy.title} to ${member.full_name}`, now)
+  await record(db, actor, 'CHECKOUT', `checked out ${copy.title} to ${member.full_name}`, now, { type: 'BOOK', id: copy.book_id })
   return loan!.id
 }
 
@@ -85,7 +85,7 @@ async function doReturn(db: Db, loanId: number, actor: User, s: Settings, now: D
       `A fine of ${money(amount)} ${s.currency} was added because the book came back ${days(late)} late.`, '/account', now)
   }
   const ready = await releaseCopy(db, loan.copy_id, s, now)
-  await record(db, actor, 'RETURN', `checked in ${loan.title} from ${loan.full_name}`, now)
+  await record(db, actor, 'RETURN', `checked in ${loan.title} from ${loan.full_name}`, now, { type: 'BOOK', id: loan.book_id })
   let holdReadyFor = null
   if (ready) {
     const m = await one<{ full_name: string }>(db, 'select full_name from users where id = $1', [ready.member_id])
@@ -197,7 +197,7 @@ export function circulationRoutes(app: Hono<AppEnv>) {
       await checkCanBorrow(tx, member, s)
       await tx.query('update loans set due_at = $2, renewals = renewals + 1, due_soon_notified = false where id = $1',
         [id, plusDays(l.due_at, s.renewalDays)])
-      await record(tx, actor, 'RENEW', own ? `renewed ${l.title}` : `renewed ${l.title} for ${member.full_name}`, at)
+      await record(tx, actor, 'RENEW', own ? `renewed ${l.title}` : `renewed ${l.title} for ${member.full_name}`, at, { type: 'BOOK', id: l.book_id })
       return loanById(tx, id, s, at)
     })
     return c.json(loan)
@@ -231,7 +231,7 @@ export function circulationRoutes(app: Hono<AppEnv>) {
     const id = idParam(c.req.param('id'))
     return c.json(await db.tx(async (tx) => {
       const l = await one(tx,
-        `select l.*, c.barcode, b.title, u.full_name from loans l join copies c on c.id = l.copy_id join books b on b.id = c.book_id
+        `select l.*, c.barcode, c.book_id, b.title, u.full_name from loans l join copies c on c.id = l.copy_id join books b on b.id = c.book_id
          join users u on u.id = l.member_id where l.id = $1 for update of l`, [id])
       if (!l) throw notFound('Loan')
       if (l.status !== 'ACTIVE') throw conflict('This loan has already ended.')
@@ -244,7 +244,7 @@ export function circulationRoutes(app: Hono<AppEnv>) {
         await notify(tx, l.member_id, 'FINE', `Lost item fee for ${l.title}`,
           `A replacement fee of ${money(s.lostItemFee)} ${s.currency} was added.`, '/account', at)
       }
-      await record(tx, actor, 'LOST', `marked ${l.title} lost by ${l.full_name}`, at)
+      await record(tx, actor, 'LOST', `marked ${l.title} lost by ${l.full_name}`, at, { type: 'BOOK', id: l.book_id })
       return loanById(tx, id, s, at)
     }))
   })
@@ -307,7 +307,7 @@ export function circulationRoutes(app: Hono<AppEnv>) {
       const h = await one<{ id: number }>(tx,
         "insert into holds (book_id, member_id, status, placed_at) values ($1, $2, 'WAITING', $3) returning id", [book.id, member.id, at])
       await readyIfFree(tx, h!.id, book.id, member.id, at, s, at)
-      await record(tx, actor, 'HOLD_PLACED', self ? `placed a hold on ${book.title}` : `placed a hold on ${book.title} for ${member.full_name}`, at)
+      await record(tx, actor, 'HOLD_PLACED', self ? `placed a hold on ${book.title}` : `placed a hold on ${book.title} for ${member.full_name}`, at, { type: 'BOOK', id: book.id })
       return holdById(tx, h!.id)
     })
     return c.json(hold, 201)
@@ -331,7 +331,7 @@ export function circulationRoutes(app: Hono<AppEnv>) {
       }
       await record(tx, actor, 'HOLD_CANCELLED', h.member_id === actor.id
         ? `cancelled a hold on ${h.title}`
-        : `cancelled ${h.full_name}'s hold on ${h.title}`, now())
+        : `cancelled ${h.full_name}'s hold on ${h.title}`, now(), { type: 'BOOK', id: h.book_id })
     })
     return c.body(null, 204)
   })
@@ -395,7 +395,7 @@ export function circulationRoutes(app: Hono<AppEnv>) {
       const s = await loadSettings(tx)
       await notify(tx, member.id, 'FINE', 'New charge on your account',
         `A charge of ${money(amount!)} ${s.currency} was added${cleanNote === null ? '.' : `: ${cleanNote}`}`, '/account', at)
-      await record(tx, actor, 'FINE_ADDED', `charged ${member.full_name} ${money(amount!)} ${s.currency}`, at)
+      await record(tx, actor, 'FINE_ADDED', `charged ${member.full_name} ${money(amount!)} ${s.currency}`, at, { type: 'MEMBER', id: member.id })
       return fineById(tx, id)
     })
     return c.json(fine, 201)
@@ -410,11 +410,11 @@ export function circulationRoutes(app: Hono<AppEnv>) {
       const amount = money(Math.round(Number(f.amount) * 100))
       if (how === 'PAID') {
         await tx.query("update fines set status = 'PAID', resolved_at = $2 where id = $1", [id, now])
-        await record(tx, actor, 'FINE_PAID', `took a payment of ${amount} ${s.currency} from ${f.full_name}`, now)
+        await record(tx, actor, 'FINE_PAID', `took a payment of ${amount} ${s.currency} from ${f.full_name}`, now, { type: 'MEMBER', id: f.member_id })
       } else {
         await tx.query("update fines set status = 'WAIVED', resolved_at = $2, note = coalesce($3, note) where id = $1",
           [id, now, note !== null && note.trim() !== '' ? note.trim() : null])
-        await record(tx, actor, 'FINE_WAIVED', `waived a fine of ${amount} ${s.currency} for ${f.full_name}`, now)
+        await record(tx, actor, 'FINE_WAIVED', `waived a fine of ${amount} ${s.currency} for ${f.full_name}`, now, { type: 'MEMBER', id: f.member_id })
       }
       return fineById(tx, id)
     })

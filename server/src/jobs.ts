@@ -21,7 +21,7 @@ export async function runJobs(deps: Deps) {
       await tx.query("update holds set status = 'EXPIRED', copy_id = null where id = $1", [h.id])
       await notify(tx, h.member_id, 'HOLD_EXPIRED', `Hold expired: ${h.title}`,
         'The pickup time ran out, so the copy went to the next person.', `/books/${h.book_id}`, at)
-      await record(tx, null, 'HOLD_EXPIRED', `expired ${h.full_name}'s hold on ${h.title}`, at)
+      await record(tx, null, 'HOLD_EXPIRED', `expired ${h.full_name}'s hold on ${h.title}`, at, { type: 'BOOK', id: h.book_id })
       if (h.copy_id !== null) {
         await tx.query("update copies set status = 'AVAILABLE' where id = $1", [h.copy_id])
         await releaseCopy(tx, h.copy_id, s, at)

@@ -314,6 +314,17 @@ create table challenge_members (
 );
 `,
   },
+  {
+    version: 10,
+    name: 'activity links',
+    sql: `
+-- What each activity is about (a BOOK or a MEMBER and its id), so the staff overview can link to it.
+-- Older rows keep nulls and simply show no link.
+alter table activities add column entity_type varchar(20);
+alter table activities add column entity_id bigint;
+create index idx_activities_action_created on activities (action, created_at);
+`,
+  },
 ]
 
 /** Brings the schema up to date. Safe to run from several copies of the server at once. */
