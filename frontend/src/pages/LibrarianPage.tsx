@@ -142,7 +142,7 @@ export default function LibrarianPage() {
               </div>
               {t.books && t.books.length > 0 && (
                 <div className="mt-3 grid grid-cols-3 gap-4 sm:grid-cols-6">
-                  {t.books.map((b, j) => (
+                  {t.books.map((b) => (
                     <BookTile key={b.id} book={b} />
                   ))}
                 </div>
