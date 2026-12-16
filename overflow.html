@@ -18,6 +18,7 @@ const ROUTES = {
   member: ['/','/catalogue','/discover','/paid','/books/1','/account','/shelf','/goals','/ask','/notifications','/books/1/read'],
   guest: ['/','/catalogue','/discover','/paid','/books/1','/login','/register','/ask'],
 }[AS]
+if (P.get('routes')) ROUTES.splice(0, ROUTES.length, ...P.get('routes').split(','))
 function go(w, path) { w.history.pushState({}, '', base + path); w.dispatchEvent(new PopStateEvent('popstate')) }
 function setVal(w, el, v) { Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype, 'value').set.call(el, v); el.dispatchEvent(new w.Event('input', { bubbles: true })) }
 function describe(e) {
@@ -37,6 +38,15 @@ function check(w) {
     const cl = clips(e) ? '[clipped ' + s.position + '] ' : ''
     if (cl && s.position === 'static') continue
     res.push(`  ${cl}right=${Math.round(r.right)} w=${Math.round(r.width)} ${describe(e)}`)
+  }
+  if (d.documentElement.scrollWidth > vw + 1 && P.get('raw')) {
+    let n = 0
+    for (const e of d.body.querySelectorAll('*')) {
+      const r = e.getBoundingClientRect(); if (r.right <= vw + 1 || r.width === 0) continue
+      const chain = []; for (let a = e; a && a !== d.body; a = a.parentElement) { const cs = w.getComputedStyle(a); chain.push(a.tagName.toLowerCase() + ':' + cs.overflowX + ':' + cs.position + ':' + Math.round(a.getBoundingClientRect().right)) }
+      res.push('  RAW ' + describe(e) + ' right=' + Math.round(r.right) + ' | ' + chain.slice(0, 12).join(' < '))
+      if (++n > 5) break
+    }
   }
   return { sw: d.documentElement.scrollWidth, vw, res: res.slice(0, 12) }
 }
