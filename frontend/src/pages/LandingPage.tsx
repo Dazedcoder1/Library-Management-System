@@ -255,7 +255,7 @@ export function LandingPage() {
       <main>
         {/* Grey band: black-and-white feature and a dark text panel */}
         <section className="bg-slate-200 py-10 sm:py-14 dark:bg-slate-900" aria-label="Start reading">
-          <div className="mx-auto grid max-w-6xl gap-4 px-4 sm:px-6 lg:grid-cols-[1.75fr_1fr]">
+          <div className="mx-auto grid grid-cols-1 max-w-6xl gap-4 px-4 sm:px-6 lg:grid-cols-[1.75fr_minmax(0,1fr)]">
             <Link to="/catalogue?paid=false" className="group relative block min-h-[22rem] overflow-hidden bg-slate-800 sm:min-h-[26rem]">
               {wall.length > 0 && <CoverWall books={wall} cols={6} className="animate-ken-burns" />}
               <div className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/60 to-black/20" aria-hidden />
@@ -323,13 +323,13 @@ export function LandingPage() {
 
         <div className="mx-auto max-w-6xl px-4 sm:px-6">
           {/* What we offer */}
-          <Reveal as="section" className="grid gap-10 py-14 lg:grid-cols-[2fr_1fr]" aria-label="What you can do">
+          <Reveal as="section" className="grid grid-cols-1 gap-10 py-14 lg:grid-cols-[2fr_minmax(0,1fr)]" aria-label="What you can do">
             <div>
               <SectionTitle>What we offer</SectionTitle>
               <p className="mt-4 max-w-2xl text-lg font-light leading-relaxed text-slate-700 dark:text-slate-300">
                 One place to read, borrow and keep track of books.
               </p>
-              <dl className="mt-8 grid gap-x-10 gap-y-7 sm:grid-cols-2">
+              <dl className="mt-8 grid grid-cols-1 gap-x-10 gap-y-7 sm:grid-cols-2">
                 {offers.map((o) => (
                   <div key={o.title} className="border-l-4 border-indigo-600 pl-4">
                     <dt className="font-semibold uppercase tracking-wide">{o.title}</dt>
@@ -355,7 +355,7 @@ export function LandingPage() {
           {/* Three picture tiles */}
           <Reveal as="section" className="border-t border-slate-900 py-14 dark:border-white/30" aria-label="How it works">
             <SectionTitle>How it works</SectionTitle>
-            <ol className="mt-8 grid gap-6 sm:grid-cols-3">
+            <ol className="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-3">
               {steps.map((s) => (
                 <li key={s.title}>
                   <Link to={s.to} className="group block">
@@ -382,7 +382,7 @@ export function LandingPage() {
             {topGenres.length > 0 && (
               <Reveal as="section" className="border-t border-white/15 py-12" aria-label="Popular genres">
                 <SectionTitle light>Browse by genre</SectionTitle>
-                <ul className="mt-6 grid gap-x-8 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
+                <ul className="mt-6 grid grid-cols-1 gap-x-8 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
                   {topGenres.map((g) => (
                     <li key={g.genre}>
                       <Link to={`/catalogue?genre=${encodeURIComponent(g.genre)}`} className="group flex items-baseline gap-2 text-white/90 hover:text-white">
@@ -402,7 +402,7 @@ export function LandingPage() {
       </main>
 
       <footer className="bg-slate-900 text-white">
-        <div className="mx-auto grid max-w-6xl gap-8 px-4 py-12 sm:grid-cols-[1.4fr_1fr_1fr] sm:px-6">
+        <div className="mx-auto grid grid-cols-1 max-w-6xl gap-8 px-4 py-12 sm:grid-cols-[1.4fr_minmax(0,1fr)_1fr] sm:px-6">
           <div>
             <p className="text-lg font-medium uppercase tracking-wide" translate="no">
               {libraryName}

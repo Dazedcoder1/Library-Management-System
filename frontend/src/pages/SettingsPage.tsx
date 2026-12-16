@@ -85,7 +85,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       <form onSubmit={submit} className="space-y-6" noValidate>
         <Card>
           <CardHeader title="General" />
-          <div className="grid gap-4 p-5 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-2">
             <Field label="Library name" error={errors.libraryName}>
               {(id) => <Input id={id} value={form.libraryName} onChange={(e) => setForm({ ...form, libraryName: e.target.value })} />}
             </Field>
@@ -134,7 +134,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
         {sections.map((section) => (
           <Card key={section.title}>
             <CardHeader title={section.title} description={section.description} />
-            <div className="grid gap-4 p-5 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-2">
               {section.fields.map((f) => (
                 <Field key={f.key} label={f.label} hint={f.hint ?? (f.money ? formatMoney(form[f.key], form.currency) : undefined)} error={errors[f.key]}>
                   {(id) => <Input id={id} type="number" min={0} step={f.step ?? '1'} value={form[f.key]} onChange={setNum(f.key)} />}
