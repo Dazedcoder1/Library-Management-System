@@ -33,9 +33,9 @@ export function Brand() {
   return (
     <Link
       to="/"
-      className="flex items-center gap-2.5 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+      className="group/brand flex items-center gap-2.5 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
     >
-      <span className="flex size-9 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-md shadow-indigo-500/30">
+      <span className="flex size-9 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 via-indigo-700 to-violet-800 text-white shadow-md shadow-indigo-600/30 transition-transform duration-500 group-hover/brand:-rotate-6 group-hover/brand:scale-110">
         <BookOpen className="size-5" />
       </span>
       <span className="min-w-0 leading-tight">
@@ -59,7 +59,7 @@ function TopNav() {
             cn(
               'relative flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500',
               isActive
-                ? 'text-indigo-700 after:absolute after:inset-x-3 after:-bottom-[13px] after:h-0.5 after:rounded-full after:bg-indigo-600 dark:text-indigo-200 dark:after:bg-indigo-400'
+                ? 'text-indigo-700 after:absolute after:inset-x-3 after:-bottom-[13px] after:h-0.5 after:origin-center after:animate-grow-x after:rounded-full after:bg-indigo-600 dark:text-indigo-200 dark:after:bg-indigo-400'
                 : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/70 dark:hover:text-white',
             )
           }
@@ -134,7 +134,7 @@ export function ThemeToggle({ className }: { className?: string } = {}) {
       aria-label={`Theme: ${theme}. Switch to ${next}`}
       title={`Theme: ${titleCase(theme)}`}
     >
-      <Icon className="size-5" />
+      <Icon key={`${theme}-${resolved}`} className="animate-spin-in size-5" />
     </button>
   )
 }

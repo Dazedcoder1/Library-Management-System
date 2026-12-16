@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { cn } from '../lib/cn'
+import { CountUp } from './CountUp'
 
 interface StatCardProps {
   label: string
@@ -24,20 +25,23 @@ export function StatCard({ label, value, icon, hint, tone = 'indigo', to }: Stat
   const body = (
     <div
       className={cn(
-        'flex h-full items-start gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900',
-        to && 'transition hover:border-indigo-300 hover:shadow-md dark:hover:border-indigo-500/50',
+        'spotlight group/stat flex h-full items-start gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-xs transition duration-300 hover:-translate-y-0.5 hover:shadow-md dark:border-slate-800 dark:bg-slate-900',
+        to && 'hover:border-indigo-300 dark:hover:border-indigo-500/50',
+        !to && 'tile-in',
       )}
     >
-      <div className={cn('flex size-10 shrink-0 items-center justify-center rounded-lg', toneClasses[tone])}>{icon}</div>
+      <div className={cn('flex size-10 shrink-0 items-center justify-center rounded-lg transition-transform duration-300 group-hover/stat:-rotate-6 group-hover/stat:scale-110', toneClasses[tone])}>{icon}</div>
       <div className="min-w-0">
         <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{label}</p>
-        <p className="mt-1 text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">{value}</p>
+        <p className="mt-1 text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
+          <CountUp value={value} />
+        </p>
         {hint && <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{hint}</p>}
       </div>
     </div>
   )
   return to ? (
-    <Link to={to} className="block rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+    <Link to={to} className="tile-in block rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
       {body}
     </Link>
   ) : (

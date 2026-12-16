@@ -29,8 +29,8 @@ function count(n: number | undefined) {
   return n === undefined ? '–' : n.toLocaleString()
 }
 
-const RED = 'bg-[#cf2129]'
-const RED_TEXT = 'text-[#cf2129] dark:text-[#ff5a5f]'
+const RED = 'bg-indigo-600'
+const RED_TEXT = 'text-indigo-600 dark:text-[var(--color-indigo-400)]'
 
 /** A small capitals link with a red arrow in front, like "▸ SEE ALL BOOKS". */
 function ArrowLink({ to, children, light = false }: { to: string; children: ReactNode; light?: boolean }) {
@@ -39,10 +39,10 @@ function ArrowLink({ to, children, light = false }: { to: string; children: Reac
       to={to}
       className={cn(
         'group inline-flex items-center gap-2 text-sm font-semibold uppercase tracking-wider',
-        light ? 'text-white hover:text-white/80' : 'text-neutral-900 hover:text-[#cf2129] dark:text-white dark:hover:text-[#ff5a5f]',
+        light ? 'text-white hover:text-white/80' : 'text-slate-900 hover:text-indigo-600 dark:text-white dark:hover:text-[var(--color-indigo-400)]',
       )}
     >
-      <span className={cn('text-xs transition group-hover:translate-x-0.5', light ? 'text-[#ff5a5f]' : RED_TEXT)} aria-hidden>
+      <span className={cn('text-xs transition group-hover:translate-x-0.5', light ? 'text-[var(--color-indigo-400)]' : RED_TEXT)} aria-hidden>
         ▶
       </span>
       {children}
@@ -52,7 +52,7 @@ function ArrowLink({ to, children, light = false }: { to: string; children: Reac
 
 function SectionTitle({ children, light = false }: { children: ReactNode; light?: boolean }) {
   return (
-    <h2 className={cn('text-2xl font-semibold uppercase tracking-wide sm:text-[1.7rem]', light ? 'text-white' : 'text-neutral-900 dark:text-white')}>
+    <h2 className={cn('text-2xl font-semibold uppercase tracking-wide sm:text-[1.7rem]', light ? 'text-white' : 'text-slate-900 dark:text-white')}>
       {children}
     </h2>
   )
@@ -77,14 +77,16 @@ function CoverWall({ books, cols = 3, className }: { books: Book[]; cols?: numbe
 function ShelfBook({ book }: { book: Book }) {
   const price = usePrice()
   return (
-    <Link to={`/books/${book.id}`} className="group block text-center focus-visible:outline-none">
-      <div className="mx-auto w-full max-w-[9.5rem] transition duration-300 group-hover:-translate-y-1 group-focus-visible:ring-2 group-focus-visible:ring-[#ff5a5f]">
-        <BookCover title={book.title} authors={book.authors} coverUrl={book.coverUrl} className="rounded-none shadow-lg shadow-black/40 ring-0" />
+    <Link to={`/books/${book.id}`} className="tile-in group block text-center focus-visible:outline-none">
+      <div className="book-3d mx-auto w-full max-w-[9.5rem] group-focus-visible:ring-2 group-focus-visible:ring-[var(--color-indigo-400)]">
+        <div className="book-3d-inner">
+          <BookCover title={book.title} authors={book.authors} coverUrl={book.coverUrl} className="rounded-none shadow-lg shadow-black/40 ring-0" />
+        </div>
       </div>
       <p className="mx-auto mt-3 line-clamp-2 max-w-[9.5rem] text-sm font-semibold leading-snug text-white" translate="no">
         {book.title}
       </p>
-      {book.price != null && <p className="mt-1 text-sm text-[#ff8a8e]">{price(book.price)}</p>}
+      {book.price != null && <p className="mt-1 text-sm text-[var(--color-indigo-300)]">{price(book.price)}</p>}
     </Link>
   )
 }
@@ -175,7 +177,7 @@ export function LandingPage() {
   ]
 
   return (
-    <div className="font-editorial min-h-dvh bg-white text-neutral-900 dark:bg-neutral-950 dark:text-white">
+    <div className="font-editorial min-h-dvh bg-white text-slate-900 dark:bg-slate-950 dark:text-white">
       {/* Black bar of tabs */}
       <div className="bg-black text-white">
         <div className="mx-auto flex h-14 max-w-6xl items-stretch px-4 sm:px-6">
@@ -212,16 +214,16 @@ export function LandingPage() {
         <div className="mx-auto max-w-6xl px-4 pt-10 sm:px-6 sm:pt-12">
           <div className="flex items-start justify-between gap-6">
             <div className="animate-hero-in min-w-0">
-              <h1 className="text-4xl font-medium uppercase leading-none tracking-wide sm:text-5xl" translate="no">
+              <h1 className="animate-rise text-4xl font-medium uppercase leading-none tracking-wide sm:text-5xl" translate="no">
                 {libraryName}
               </h1>
-              <p className="mt-4 max-w-2xl text-lg font-light italic text-white/95 sm:text-2xl">
+              <p className="animate-rise mt-4 max-w-2xl text-lg font-light italic text-white/95 [animation-delay:180ms] sm:text-2xl">
                 ‘A library that never closes: thousands of books, free to read and open to everyone.’
               </p>
             </div>
             <Link
               to={joinLink}
-              className="hidden shrink-0 border-2 border-white px-4 py-3 text-center text-sm font-semibold uppercase leading-snug tracking-wide transition hover:bg-white hover:text-[#cf2129] sm:block"
+              className="hidden shrink-0 border-2 border-white px-4 py-3 text-center text-sm font-semibold uppercase leading-snug tracking-wide transition hover:bg-white hover:text-indigo-600 sm:block"
             >
               {joinLabel}
             </Link>
@@ -233,11 +235,12 @@ export function LandingPage() {
               { to: '/catalogue?paid=false', label: 'Free to read' },
               { to: '/paid', label: 'Paid books' },
               { to: '/ask', label: 'Ask a librarian' },
-            ].map((l) => (
+            ].map((l, i) => (
               <Link
                 key={l.to}
                 to={l.to}
-                className="border-b-2 border-transparent py-2 text-base font-medium uppercase tracking-wide hover:border-white sm:text-lg"
+                style={{ animationDelay: `${300 + i * 70}ms` }}
+                className="animate-fade-up relative py-2 text-base font-medium uppercase tracking-wide after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:origin-left after:scale-x-0 after:bg-white after:transition-transform after:duration-300 hover:after:scale-x-100 sm:text-lg"
               >
                 {l.label}
               </Link>
@@ -251,10 +254,10 @@ export function LandingPage() {
 
       <main>
         {/* Grey band: black-and-white feature and a dark text panel */}
-        <section className="bg-neutral-200 py-10 sm:py-14 dark:bg-neutral-900" aria-label="Start reading">
+        <section className="bg-slate-200 py-10 sm:py-14 dark:bg-slate-900" aria-label="Start reading">
           <div className="mx-auto grid max-w-6xl gap-4 px-4 sm:px-6 lg:grid-cols-[1.75fr_1fr]">
-            <Link to="/catalogue?paid=false" className="group relative block min-h-[22rem] overflow-hidden bg-neutral-800 sm:min-h-[26rem]">
-              {wall.length > 0 && <CoverWall books={wall} cols={6} className="transition duration-700 group-hover:scale-[1.03]" />}
+            <Link to="/catalogue?paid=false" className="group relative block min-h-[22rem] overflow-hidden bg-slate-800 sm:min-h-[26rem]">
+              {wall.length > 0 && <CoverWall books={wall} cols={6} className="animate-ken-burns" />}
               <div className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/60 to-black/20" aria-hidden />
               <div className="relative flex h-full min-h-[22rem] flex-col justify-between p-6 sm:min-h-[26rem] sm:p-10">
                 <div>
@@ -278,7 +281,7 @@ export function LandingPage() {
               </div>
             </Link>
 
-            <div className="flex flex-col justify-between bg-[#33312e] p-6 text-white sm:p-8">
+            <div className="flex flex-col justify-between bg-slate-800 p-6 text-white sm:p-8">
               <div>
                 <p className="text-lg font-light leading-relaxed text-white/90">
                   Read {free.data ? `${count(free.data.totalElements)} classics` : 'thousands of classics'} free in your browser, borrow print
@@ -323,21 +326,21 @@ export function LandingPage() {
           <Reveal as="section" className="grid gap-10 py-14 lg:grid-cols-[2fr_1fr]" aria-label="What you can do">
             <div>
               <SectionTitle>What we offer</SectionTitle>
-              <p className="mt-4 max-w-2xl text-lg font-light leading-relaxed text-neutral-700 dark:text-neutral-300">
+              <p className="mt-4 max-w-2xl text-lg font-light leading-relaxed text-slate-700 dark:text-slate-300">
                 One place to read, borrow and keep track of books.
               </p>
               <dl className="mt-8 grid gap-x-10 gap-y-7 sm:grid-cols-2">
                 {offers.map((o) => (
-                  <div key={o.title} className="border-l-4 border-[#cf2129] pl-4">
+                  <div key={o.title} className="border-l-4 border-indigo-600 pl-4">
                     <dt className="font-semibold uppercase tracking-wide">{o.title}</dt>
-                    <dd className="mt-1.5 leading-relaxed text-neutral-600 dark:text-neutral-400">{o.text}</dd>
+                    <dd className="mt-1.5 leading-relaxed text-slate-600 dark:text-slate-400">{o.text}</dd>
                   </div>
                 ))}
               </dl>
             </div>
             <aside className="self-start border-t-4 border-black pt-6 dark:border-white">
               <h3 className="text-lg font-semibold uppercase tracking-wide">Start your shelf today</h3>
-              <p className="mt-3 leading-relaxed text-neutral-600 dark:text-neutral-400">
+              <p className="mt-3 leading-relaxed text-slate-600 dark:text-slate-400">
                 {allowRegistration
                   ? 'A free account lets you borrow, reserve, save your reading place and keep your lists.'
                   : 'Sign in with your library card to borrow, reserve and keep your lists.'}
@@ -350,19 +353,19 @@ export function LandingPage() {
           </Reveal>
 
           {/* Three picture tiles */}
-          <Reveal as="section" className="border-t border-neutral-900 py-14 dark:border-white/30" aria-label="How it works">
+          <Reveal as="section" className="border-t border-slate-900 py-14 dark:border-white/30" aria-label="How it works">
             <SectionTitle>How it works</SectionTitle>
             <ol className="mt-8 grid gap-6 sm:grid-cols-3">
               {steps.map((s) => (
                 <li key={s.title}>
                   <Link to={s.to} className="group block">
-                    <div className="relative flex aspect-[4/3] items-center justify-center overflow-hidden bg-neutral-800">
+                    <div className="relative flex aspect-[4/3] items-center justify-center overflow-hidden bg-slate-800">
                       {s.books.length > 0 && <CoverWall books={s.books} cols={4} className="transition duration-700 group-hover:scale-105" />}
                       <div className="absolute inset-0 bg-black/65 transition group-hover:bg-black/55" aria-hidden />
                       <p className="relative px-4 text-center text-3xl font-bold uppercase leading-tight text-white [text-shadow:0_2px_12px_rgb(0_0_0/0.7)]">{s.title}</p>
                     </div>
                   </Link>
-                  <p className="mt-3 leading-relaxed text-neutral-600 dark:text-neutral-400">{s.text}</p>
+                  <p className="mt-3 leading-relaxed text-slate-600 dark:text-slate-400">{s.text}</p>
                 </li>
               ))}
             </ol>
@@ -370,7 +373,7 @@ export function LandingPage() {
         </div>
 
         {/* The dark shelf */}
-        <section className="bg-[#33312e] text-white" aria-label="Books">
+        <section className="bg-slate-800 text-white" aria-label="Books">
           <div className="mx-auto max-w-6xl px-4 sm:px-6">
             <Shelf title="Popular books" query={{ sort: 'popular' }} href="/catalogue" more="See all books" />
             <Shelf title="Free to read today" query={{ paid: false, sort: 'popular' }} href="/catalogue?paid=false" more="See all free books" />
@@ -383,7 +386,7 @@ export function LandingPage() {
                   {topGenres.map((g) => (
                     <li key={g.genre}>
                       <Link to={`/catalogue?genre=${encodeURIComponent(g.genre)}`} className="group flex items-baseline gap-2 text-white/90 hover:text-white">
-                        <span className="text-xs text-[#ff5a5f]" aria-hidden>
+                        <span className="text-xs text-[var(--color-indigo-400)]" aria-hidden>
                           ▶
                         </span>
                         <span className="font-medium uppercase tracking-wide group-hover:underline">{g.genre}</span>
@@ -398,7 +401,7 @@ export function LandingPage() {
         </section>
       </main>
 
-      <footer className="bg-[#1f1e1c] text-white">
+      <footer className="bg-slate-900 text-white">
         <div className="mx-auto grid max-w-6xl gap-8 px-4 py-12 sm:grid-cols-[1.4fr_1fr_1fr] sm:px-6">
           <div>
             <p className="text-lg font-medium uppercase tracking-wide" translate="no">

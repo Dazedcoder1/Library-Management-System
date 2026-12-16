@@ -5,15 +5,16 @@ export function hashString(value: string): number {
   return Math.abs(h)
 }
 
+// Cloth-bound book colours that sit well with the ink, paper and crimson palette.
 const GRADIENTS: [string, string][] = [
-  ['#6366f1', '#8b5cf6'],
-  ['#0ea5e9', '#6366f1'],
-  ['#14b8a6', '#0ea5e9'],
-  ['#f59e0b', '#ef4444'],
-  ['#ec4899', '#8b5cf6'],
-  ['#10b981', '#14b8a6'],
-  ['#f97316', '#ec4899'],
-  ['#64748b', '#334155'],
+  ['#c0222a', '#6e1a20'], // crimson
+  ['#8c3a66', '#4f243b'], // plum
+  ['#3d6083', '#293a4a'], // ink blue
+  ['#2e6a44', '#1d3a28'], // forest
+  ['#cf8c21', '#8e5218'], // ochre
+  ['#c9451a', '#842e19'], // ember
+  ['#5b544a', '#24221f'], // charcoal
+  ['#4f789d', '#334e6a'], // slate blue
 ]
 
 export function gradientFor(seed: string): [string, string] {

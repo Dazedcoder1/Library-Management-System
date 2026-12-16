@@ -47,7 +47,7 @@ interface Theme {
 }
 
 const themes: Record<ReaderTheme, Theme> = {
-  white: { label: 'White', paper: '#ffffff', ink: '#1d1f23', muted: '#7a7f88', desk: '#e6e4df', accent: '#4f46e5', dark: false },
+  white: { label: 'White', paper: '#ffffff', ink: '#1d1f23', muted: '#7a7f88', desk: '#e6e4df', accent: '#c0222a', dark: false },
   paper: { label: 'Paper', paper: '#fbf7ee', ink: '#2b2620', muted: '#8c8270', desk: '#e3dccd', accent: '#8a4b2a', dark: false },
   sepia: { label: 'Sepia', paper: '#f2e6cc', ink: '#463723', muted: '#8d7654', desk: '#d9c9a6', accent: '#8a4b2a', dark: false },
   dusk: { label: 'Dusk', paper: '#2c2b29', ink: '#dcd5c8', muted: '#958d80', desk: '#1c1b1a', accent: '#d6a46a', dark: true },

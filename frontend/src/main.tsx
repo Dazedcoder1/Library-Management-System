@@ -7,10 +7,12 @@ import { DemoBanner } from './components/DemoBanner'
 import { OfflineBar } from './components/OfflineBits'
 import { registerServiceWorker } from './lib/offline'
 import { startTranslator, useLang } from './i18n'
+import { installSpotlight } from './lib/spotlight'
 import './index.css'
 
 registerServiceWorker()
 void startTranslator()
+installSpotlight()
 
 /** Draws the pages again when the language changes, so dates and numbers follow it. */
 function ByLanguage({ children }: { children: ReactNode }) {
@@ -21,6 +23,7 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, '') || '/'}>
       <AppProviders>
+        <div className="scroll-progress" aria-hidden />
         <DemoBanner />
         <ByLanguage>
           <App />

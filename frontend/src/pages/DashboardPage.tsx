@@ -36,11 +36,11 @@ export default function DashboardPage() {
   const { resolved } = useTheme()
   const dash = useQuery({ queryKey: ['dashboard'], queryFn: dashboardApi.get, refetchInterval: 120_000 })
 
-  const grid = resolved === 'dark' ? '#1e293b' : '#e2e8f0'
-  const axis = resolved === 'dark' ? '#94a3b8' : '#64748b'
+  const grid = resolved === 'dark' ? '#33302c' : '#e7e2d9'
+  const axis = resolved === 'dark' ? '#a49c8f' : '#787064'
   const tooltipStyle = {
-    backgroundColor: resolved === 'dark' ? '#0f172a' : '#ffffff',
-    border: `1px solid ${resolved === 'dark' ? '#1e293b' : '#e2e8f0'}`,
+    backgroundColor: resolved === 'dark' ? '#24221f' : '#ffffff',
+    border: `1px solid ${resolved === 'dark' ? '#33302c' : '#e7e2d9'}`,
     borderRadius: 12,
     fontSize: 12,
   }
@@ -123,12 +123,12 @@ export default function DashboardPage() {
                 <AreaChart data={loansData} margin={{ top: 5, right: 16, left: -12, bottom: 0 }}>
                   <defs>
                     <linearGradient id="gOut" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#6366f1" stopOpacity={0.35} />
-                      <stop offset="100%" stopColor="#6366f1" stopOpacity={0} />
+                      <stop offset="0%" stopColor="#c0222a" stopOpacity={0.35} />
+                      <stop offset="100%" stopColor="#c0222a" stopOpacity={0} />
                     </linearGradient>
                     <linearGradient id="gIn" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#10b981" stopOpacity={0.3} />
-                      <stop offset="100%" stopColor="#10b981" stopOpacity={0} />
+                      <stop offset="0%" stopColor="#3d8456" stopOpacity={0.3} />
+                      <stop offset="100%" stopColor="#3d8456" stopOpacity={0} />
                     </linearGradient>
                   </defs>
                   <CartesianGrid stroke={grid} vertical={false} />
@@ -136,8 +136,8 @@ export default function DashboardPage() {
                   <YAxis stroke={axis} fontSize={11} tickLine={false} axisLine={false} allowDecimals={false} />
                   <Tooltip contentStyle={tooltipStyle} />
                   <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} />
-                  <Area type="monotone" dataKey="checkouts" name="Checkouts" stroke="#6366f1" strokeWidth={2} fill="url(#gOut)" />
-                  <Area type="monotone" dataKey="returns" name="Returns" stroke="#10b981" strokeWidth={2} fill="url(#gIn)" />
+                  <Area type="monotone" dataKey="checkouts" name="Checkouts" stroke="#c0222a" strokeWidth={2} fill="url(#gOut)" />
+                  <Area type="monotone" dataKey="returns" name="Returns" stroke="#3d8456" strokeWidth={2} fill="url(#gIn)" />
                 </AreaChart>
               </ResponsiveContainer>
             )}
@@ -157,8 +157,8 @@ export default function DashboardPage() {
                   <CartesianGrid stroke={grid} horizontal={false} />
                   <XAxis type="number" stroke={axis} fontSize={11} tickLine={false} axisLine={false} allowDecimals={false} />
                   <YAxis type="category" dataKey="genre" stroke={axis} fontSize={11} tickLine={false} axisLine={false} width={100} />
-                  <Tooltip contentStyle={tooltipStyle} cursor={{ fill: resolved === 'dark' ? '#1e293b' : '#f1f5f9' }} />
-                  <Bar dataKey="count" name="Titles" fill="#8b5cf6" radius={[0, 6, 6, 0]} barSize={14} />
+                  <Tooltip contentStyle={tooltipStyle} cursor={{ fill: resolved === 'dark' ? '#33302c' : '#f3f0ea' }} />
+                  <Bar dataKey="count" name="Titles" fill="#8c3a66" radius={[0, 6, 6, 0]} barSize={14} />
                 </BarChart>
               </ResponsiveContainer>
             )}

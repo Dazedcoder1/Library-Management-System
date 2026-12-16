@@ -114,7 +114,7 @@ function CardBarcode({ value }: { value: string }) {
   return (
     <div className="relative mt-4 rounded-lg bg-white px-3 py-2">
       <svg viewBox={`0 0 ${bars.width} 40`} className="h-14 w-full" role="img" aria-label={`Barcode for card ${value}`} preserveAspectRatio="none">
-        <path d={bars.d} fill="#0f172a" />
+        <path d={bars.d} fill="#171614" />
       </svg>
     </div>
   )
