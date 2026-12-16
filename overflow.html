@@ -43,7 +43,7 @@ async function login(w0) {
   let w = w0
   const accounts = { admin: ['admin@library.local', 'admin123'], member: ['member@library.local', 'member123'] }
   w.localStorage.removeItem('shelfwise.token')
-  await new Promise(r => { f.onload = r; w.location.reload() }); await sleep(2500)
+  await new Promise(r => { f.onload = r; f.src = 'index.html?r=' + Date.now() }); await sleep(2500)
   w = f.contentWindow
   if (AS === 'guest') return w
   go(w, '/login'); await sleep(1500)
