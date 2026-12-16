@@ -7,8 +7,108 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, Cambria, "Times New Roman", serif;
 
+  /*
+   * Shelfwise palette: "ink and paper" with a crimson accent, taken from the
+   * editorial landing page. The app's colour classes keep their Tailwind names,
+   * so each scale below recolours every page at once:
+   *   indigo  -> crimson   (brand: buttons, links, focus rings)
+   *   slate   -> ink       (warm paper whites to charcoal blacks)
+   *   violet  -> plum      (second accent, holds and roles)
+   *   fuchsia -> ember     (warm highlight in gradients)
+   *   sky     -> ink blue  (information)
+   *   emerald -> sage      (free books, success)
+   *   amber   -> ochre     (paid books, ratings, warnings)
+   */
+  --color-indigo-50: #fdf3f3;
+  --color-indigo-100: #fbe3e3;
+  --color-indigo-200: #f8cbcc;
+  --color-indigo-300: #f2a3a5;
+  --color-indigo-400: #e86c70;
+  --color-indigo-500: #d63a40;
+  --color-indigo-600: #c0222a;
+  --color-indigo-700: #a01a21;
+  --color-indigo-800: #841920;
+  --color-indigo-900: #6e1a20;
+  --color-indigo-950: #3d090c;
+
+  --color-slate-50: #faf8f4;
+  --color-slate-100: #f3f0ea;
+  --color-slate-200: #e7e2d9;
+  --color-slate-300: #d3ccc0;
+  --color-slate-400: #a49c8f;
+  --color-slate-500: #787064;
+  --color-slate-600: #5b544a;
+  --color-slate-700: #46413a;
+  --color-slate-800: #33302c;
+  --color-slate-900: #24221f;
+  --color-slate-950: #171614;
+
+  --color-violet-50: #fbf4f7;
+  --color-violet-100: #f5e6ee;
+  --color-violet-200: #ebcdde;
+  --color-violet-300: #dba7c4;
+  --color-violet-400: #c47aa1;
+  --color-violet-500: #a8527f;
+  --color-violet-600: #8c3a66;
+  --color-violet-700: #742e54;
+  --color-violet-800: #5f2846;
+  --color-violet-900: #4f243b;
+  --color-violet-950: #2e0f20;
+
+  --color-fuchsia-50: #fff5ef;
+  --color-fuchsia-100: #ffe8da;
+  --color-fuchsia-200: #fecdb2;
+  --color-fuchsia-300: #fca77e;
+  --color-fuchsia-400: #f77c4a;
+  --color-fuchsia-500: #e85c28;
+  --color-fuchsia-600: #c9451a;
+  --color-fuchsia-700: #a43617;
+  --color-fuchsia-800: #842e19;
+  --color-fuchsia-900: #6c2918;
+  --color-fuchsia-950: #3b110a;
+
+  --color-sky-50: #f2f6f9;
+  --color-sky-100: #e2ebf2;
+  --color-sky-200: #c7d7e5;
+  --color-sky-300: #9fbbd2;
+  --color-sky-400: #7097b8;
+  --color-sky-500: #4f789d;
+  --color-sky-600: #3d6083;
+  --color-sky-700: #334e6a;
+  --color-sky-800: #2d4358;
+  --color-sky-900: #293a4a;
+  --color-sky-950: #1a2531;
+
+  --color-emerald-50: #f1f7f2;
+  --color-emerald-100: #ddeee1;
+  --color-emerald-200: #bddcc4;
+  --color-emerald-300: #8fc29d;
+  --color-emerald-400: #5fa274;
+  --color-emerald-500: #3d8456;
+  --color-emerald-600: #2e6a44;
+  --color-emerald-700: #285638;
+  --color-emerald-800: #22452f;
+  --color-emerald-900: #1d3a28;
+  --color-emerald-950: #0e2116;
+
+  --color-amber-50: #fdf8ec;
+  --color-amber-100: #faedcc;
+  --color-amber-200: #f4da97;
+  --color-amber-300: #ecc160;
+  --color-amber-400: #e4a93a;
+  --color-amber-500: #cf8c21;
+  --color-amber-600: #b26e19;
+  --color-amber-700: #8e5218;
+  --color-amber-800: #74421a;
+  --color-amber-900: #61371a;
+  --color-amber-950: #381c0a;
+
   --animate-fade-up: fade-up 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
-  --animate-page-in: page-in 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-page-in: page-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-pop-in: pop-in 0.32s cubic-bezier(0.34, 1.4, 0.64, 1) both;
+  --animate-spin-in: spin-in 0.5s cubic-bezier(0.34, 1.4, 0.64, 1) both;
+  --animate-rise: rise 0.8s cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-ken-burns: ken-burns 18s ease-in-out infinite alternate;
   --animate-hero-in: hero-in 0.7s cubic-bezier(0.22, 1, 0.36, 1) both, gradient-pan 14s ease-in-out 0.7s infinite alternate;
   --animate-slide-down: slide-down 0.25s cubic-bezier(0.22, 1, 0.36, 1) both;
   --animate-page-next: page-next 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
@@ -27,8 +127,24 @@
     to { opacity: 1; transform: none; }
   }
   @keyframes page-in {
-    from { opacity: 0; transform: translateY(6px); }
+    from { opacity: 0; transform: translateY(12px); filter: blur(6px); }
+    to { opacity: 1; transform: none; filter: none; }
+  }
+  @keyframes pop-in {
+    from { opacity: 0; transform: translateY(14px) scale(0.96); }
     to { opacity: 1; transform: none; }
+  }
+  @keyframes spin-in {
+    from { opacity: 0; transform: rotate(-120deg) scale(0.6); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(0.6em); clip-path: inset(0 0 100% 0); }
+    to { opacity: 1; transform: none; clip-path: inset(0 0 -10% 0); }
+  }
+  @keyframes ken-burns {
+    from { transform: scale(1.02) translate(0, 0); }
+    to { transform: scale(1.12) translate(-2%, -1%); }
   }
   @keyframes hero-in {
     from { opacity: 0; transform: translateY(10px) scale(0.985); }
@@ -96,6 +212,9 @@
   ::selection {
     @apply bg-indigo-500/25;
   }
+  :focus-visible {
+    outline-color: var(--color-indigo-500);
+  }
 }
 
 @keyframes toast-in {
@@ -130,10 +249,171 @@
   }
 }
 
+/* ---------- Motion across the site ---------- */
+
+/* Book tiles and stat cards cascade in one after another. */
+.tile-in {
+  animation: tile-pop 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.tile-in:nth-child(2) { animation-delay: 45ms; }
+.tile-in:nth-child(3) { animation-delay: 90ms; }
+.tile-in:nth-child(4) { animation-delay: 135ms; }
+.tile-in:nth-child(5) { animation-delay: 180ms; }
+.tile-in:nth-child(6) { animation-delay: 225ms; }
+.tile-in:nth-child(7) { animation-delay: 270ms; }
+.tile-in:nth-child(8) { animation-delay: 315ms; }
+.tile-in:nth-child(9) { animation-delay: 360ms; }
+.tile-in:nth-child(10) { animation-delay: 405ms; }
+.tile-in:nth-child(11) { animation-delay: 450ms; }
+.tile-in:nth-child(12) { animation-delay: 495ms; }
+.tile-in:nth-child(n + 13) { animation-delay: 540ms; }
+@keyframes tile-pop {
+  from { opacity: 0; transform: translateY(18px) scale(0.95); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Table rows slide in, top to bottom. */
+tbody > tr {
+  animation: row-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+tbody > tr:nth-child(2) { animation-delay: 30ms; }
+tbody > tr:nth-child(3) { animation-delay: 60ms; }
+tbody > tr:nth-child(4) { animation-delay: 90ms; }
+tbody > tr:nth-child(5) { animation-delay: 120ms; }
+tbody > tr:nth-child(6) { animation-delay: 150ms; }
+tbody > tr:nth-child(7) { animation-delay: 180ms; }
+tbody > tr:nth-child(8) { animation-delay: 210ms; }
+tbody > tr:nth-child(n + 9) { animation-delay: 240ms; }
+@keyframes row-in {
+  from { opacity: 0; transform: translateX(-10px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* A book cover opens a little toward the reader on hover, with a spine shadow and a gloss. */
+.book-3d {
+  perspective: 1000px;
+}
+.book-3d-inner {
+  position: relative;
+  transform-origin: 0% 50%;
+  transition:
+    transform 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+    filter 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.book-3d-inner::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 1;
+  width: 7%;
+  border-radius: 0.5rem 0 0 0.5rem;
+  background: linear-gradient(90deg, rgb(0 0 0 / 0.3), rgb(255 255 255 / 0.08) 70%, transparent);
+  pointer-events: none;
+}
+.book-3d-inner::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: 0.5rem;
+  background: linear-gradient(110deg, transparent 35%, rgb(255 255 255 / 0.5) 50%, transparent 65%);
+  background-size: 250% 100%;
+  background-position: 130% 0;
+  opacity: 0;
+  pointer-events: none;
+}
+@media (hover: hover) {
+  .group:hover .book-3d-inner {
+    transform: rotateY(-18deg) translateY(-6px);
+    filter: drop-shadow(12px 16px 16px rgb(23 22 20 / 0.35));
+  }
+  .group:hover .book-3d-inner::after {
+    animation: sheen 0.9s ease-out both;
+  }
+}
+.group:focus-visible .book-3d-inner {
+  transform: translateY(-6px);
+}
+@keyframes sheen {
+  from { opacity: 1; background-position: 130% 0; }
+  to { opacity: 0; background-position: -30% 0; }
+}
+
+/* A light sweep across the main buttons on hover. */
+.btn-sheen::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 30%, rgb(255 255 255 / 0.3) 50%, transparent 70%);
+  transform: translateX(-120%);
+  transition: transform 0.75s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+@media (hover: hover) {
+  .btn-sheen:hover::after {
+    transform: translateX(120%);
+  }
+}
+
+/* Cards glow faintly where the pointer is (see lib/spotlight.ts). */
+.spotlight {
+  position: relative;
+  isolation: isolate;
+}
+.spotlight::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: radial-gradient(380px circle at var(--mx, 50%) var(--my, -400px), color-mix(in srgb, var(--color-indigo-500) 10%, transparent), transparent 70%);
+  opacity: 0;
+  transition: opacity 0.35s ease;
+  pointer-events: none;
+}
+@media (hover: hover) {
+  .spotlight:hover::before {
+    opacity: 1;
+  }
+}
+
+/* A thin crimson bar at the top that fills as the page scrolls. */
+.scroll-progress {
+  position: fixed;
+  inset: 0 0 auto 0;
+  z-index: 70;
+  display: none;
+  height: 3px;
+  transform-origin: 0 50%;
+  background: linear-gradient(90deg, var(--color-indigo-600), var(--color-fuchsia-500));
+  pointer-events: none;
+}
+@supports (animation-timeline: scroll()) {
+  .scroll-progress {
+    display: block;
+    animation: scroll-fill linear both;
+    animation-timeline: scroll(root block);
+  }
+}
+@keyframes scroll-fill {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+/* Switching between light and dark spreads out from the theme button (see hooks/theme.tsx). */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .reveal {
     opacity: 1;
     transform: none;
+  }
+  .scroll-progress {
+    display: none;
   }
 
   *,
@@ -308,4 +588,14 @@
 /* Humanist sans for the editorial front page; Gill Sans where the system has it. */
 .font-editorial {
   font-family: "Gill Sans", "Gill Sans MT", "Gill Sans Nova", "Seravek", "Lato", "Trebuchet MS", var(--font-sans);
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* Inside a section that fades in on scroll, the cascade waits until the section shows. */
+.reveal:not([data-shown='true']) .tile-in {
+  animation-play-state: paused;
 }
