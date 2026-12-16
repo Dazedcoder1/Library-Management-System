@@ -160,7 +160,7 @@ function NewChallenge({ open, onClose, onCreated }: { open: boolean; onClose: ()
         <Field label="Description" hint="Optional">
           {(id) => <Textarea id={id} value={form.description} onChange={set('description')} rows={2} maxLength={1000} />}
         </Field>
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <Field label="Books to finish">{(id) => <Input id={id} type="number" min={1} max={500} value={form.goal} onChange={set('goal')} required />}</Field>
           <Field label="Starts">{(id) => <Input id={id} type="date" value={form.startsOn} onChange={set('startsOn')} required />}</Field>
           <Field label="Ends">{(id) => <Input id={id} type="date" value={form.endsOn} min={form.startsOn} onChange={set('endsOn')} required />}</Field>
@@ -208,7 +208,7 @@ export default function GoalsPage() {
       <PageHeader title="Reading goals" description="Your yearly goal, reading streak, badges and the library's reading challenges." />
       <GoalCard hideLink />
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_1.4fr]">
+      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_1.4fr]">
         <Card>
           <CardHeader
             title={
@@ -299,7 +299,7 @@ export default function GoalsPage() {
         {challenges.isLoading ? (
           <Skeleton className="h-48" />
         ) : list.length ? (
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
             {list.map((c) => (
               <ChallengeCard key={c.id} c={c} staff={isStaff} onChange={replace} onRemove={() => remove(c)} />
             ))}

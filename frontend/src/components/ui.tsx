@@ -251,7 +251,7 @@ export function Tabs<T extends string>({
   return (
     <div
       role="tablist"
-      className={cn('inline-flex rounded-lg bg-slate-100 p-1 dark:bg-slate-800/70 overflow-x-auto max-w-full', className)}
+      className={cn('relative inline-flex max-w-full overflow-x-auto rounded-lg bg-slate-100 p-1 dark:bg-slate-800/70', className)}
     >
       {items.map((item) => (
         <button
@@ -279,7 +279,7 @@ export function Tabs<T extends string>({
 
 export function Table({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <div className={cn('overflow-x-auto', className)}>
+    <div className={cn('relative overflow-x-auto', className)}>
       <table className="w-full text-left text-sm">{children}</table>
     </div>
   )

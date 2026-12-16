@@ -25,15 +25,15 @@ export function StatCard({ label, value, icon, hint, tone = 'indigo', to }: Stat
   const body = (
     <div
       className={cn(
-        'spotlight group/stat flex h-full items-start gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-xs transition duration-300 hover:-translate-y-0.5 hover:shadow-md dark:border-slate-800 dark:bg-slate-900',
+        'spotlight group/stat flex h-full flex-col items-start gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs transition duration-300 sm:flex-row sm:gap-4 hover:-translate-y-0.5 hover:shadow-md dark:border-slate-800 dark:bg-slate-900',
         to && 'hover:border-indigo-300 dark:hover:border-indigo-500/50',
         !to && 'tile-in',
       )}
     >
       <div className={cn('flex size-10 shrink-0 items-center justify-center rounded-lg transition-transform duration-300 group-hover/stat:-rotate-6 group-hover/stat:scale-110', toneClasses[tone])}>{icon}</div>
-      <div className="min-w-0">
+      <div className="w-full min-w-0">
         <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{label}</p>
-        <p className="mt-1 text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
+        <p className="mt-1 break-words text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
           <CountUp value={value} />
         </p>
         {hint && <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{hint}</p>}

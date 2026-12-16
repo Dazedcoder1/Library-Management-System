@@ -76,7 +76,7 @@ function Shelf({ title, query, href }: { title: string; query: BookQuery; href: 
       </div>
       <div
         ref={scroller}
-        className="-mx-4 flex snap-x gap-4 overflow-x-auto px-4 pb-2 [scrollbar-width:none] sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8 [&::-webkit-scrollbar]:hidden"
+        className="relative -mx-4 flex snap-x gap-4 overflow-x-auto px-4 pb-2 [scrollbar-width:none] sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8 [&::-webkit-scrollbar]:hidden"
       >
         {books.data
           ? books.data.content.map((b) => <ShelfBook key={b.id} book={b} />)
@@ -100,7 +100,7 @@ function ContinueReading({ items }: { items: Reading[] }) {
           My shelf <ArrowRight className="size-3.5" />
         </Link>
       </div>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {items.slice(0, 3).map((r, i) => (
           <Link
             key={r.bookId}

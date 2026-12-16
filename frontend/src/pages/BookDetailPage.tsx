@@ -501,7 +501,7 @@ export default function BookDetailPage() {
 
   if (book.isLoading) {
     return (
-      <div className="grid gap-8 md:grid-cols-[240px_1fr]">
+      <div className="grid grid-cols-1 gap-8 md:grid-cols-[240px_minmax(0,1fr)]">
         <Skeleton className="aspect-[2/3] w-full" />
         <div className="space-y-3">
           <Skeleton className="h-8 w-2/3" />
@@ -542,7 +542,7 @@ export default function BookDetailPage() {
         <ArrowLeft className="size-4" /> Back
       </button>
 
-      <div className="grid gap-8 lg:grid-cols-[260px_1fr_300px]">
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-[260px_minmax(0,1fr)_300px]">
         <div className="mx-auto w-48 sm:w-56 lg:w-full">
           <BookCover title={b.title} authors={b.authors} coverUrl={b.coverUrl} size="lg" className="shadow-xl" />
         </div>
@@ -630,7 +630,7 @@ export default function BookDetailPage() {
         </div>
       </div>
 
-      <div className="mt-10 grid gap-6 lg:grid-cols-2">
+      <div className="mt-10 grid grid-cols-1 gap-6 lg:grid-cols-2">
         {isStaff && (
           <div className="lg:col-span-2">
             <CopiesCard book={b} />
