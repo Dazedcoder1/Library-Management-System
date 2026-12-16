@@ -34,10 +34,11 @@ function check(w) {
     if (r.width === 0 || r.right <= vw + 1) continue
     const s = w.getComputedStyle(e); if (s.visibility === 'hidden' || s.position === 'fixed' && r.left >= vw) continue
     const p = e.parentElement; if (p && p !== d.body && p.getBoundingClientRect().right > vw + 1 && !(w.getComputedStyle(p).overflowX !== 'visible')) continue
-    if (clips(e)) continue
-    res.push(`  right=${Math.round(r.right)} w=${Math.round(r.width)} ${describe(e)}`)
+    const cl = clips(e) ? '[clipped ' + s.position + '] ' : ''
+    if (cl && s.position === 'static') continue
+    res.push(`  ${cl}right=${Math.round(r.right)} w=${Math.round(r.width)} ${describe(e)}`)
   }
-  return { sw: d.documentElement.scrollWidth, vw, res: res.slice(0, 8) }
+  return { sw: d.documentElement.scrollWidth, vw, res: res.slice(0, 12) }
 }
 async function login(w0) {
   let w = w0
