@@ -202,9 +202,9 @@ export default function BookEditorPage() {
         description={editing ? existing.data?.title : 'Type an ISBN and fetch details to save time.'}
       />
 
-      <form onSubmit={submit} noValidate className="grid gap-6 lg:grid-cols-[1fr_260px]">
+      <form onSubmit={submit} noValidate className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_260px]">
         <Card className="space-y-5 p-5 sm:p-6">
-          <div className="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
             <Field label="ISBN" error={errors.isbn} hint="10 or 13 digits">
               {(fid) => (
                 <div className="flex gap-2">
@@ -235,7 +235,7 @@ export default function BookEditorPage() {
             {(fid) => <Input id={fid} value={form.authors} onChange={set('authors')} required />}
           </Field>
 
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label="Publisher" error={errors.publisher}>
               {(fid) => <Input id={fid} value={form.publisher} onChange={set('publisher')} />}
             </Field>
@@ -288,7 +288,7 @@ export default function BookEditorPage() {
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
               Give a price to list this book in the Paid books section. Leave it empty for a free book.
             </p>
-            <div className="mt-3 grid gap-4 sm:grid-cols-[10rem_1fr]">
+            <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-[10rem_minmax(0,1fr)]">
               <Field label="Price" error={errors.price}>
                 {(fid) => (
                   <Input id={fid} type="number" min="0" step="0.01" inputMode="decimal" value={form.price} onChange={set('price')} placeholder="0.00" />
@@ -301,7 +301,7 @@ export default function BookEditorPage() {
           </div>
 
           {!editing && (
-            <div className="grid gap-4 rounded-xl bg-slate-50 p-4 sm:grid-cols-2 dark:bg-slate-800/40">
+            <div className="grid grid-cols-1 gap-4 rounded-xl bg-slate-50 p-4 sm:grid-cols-2 dark:bg-slate-800/40">
               <Field label="Copies to add" hint="Each copy gets its own barcode">
                 {(fid) => <Input id={fid} type="number" min={0} max={50} value={form.copies} onChange={set('copies')} />}
               </Field>

@@ -56,7 +56,7 @@ function Overview() {
   const signups = o.signupsByDay.reduce((n, d) => n + d.count, 0)
   return (
     <div className="space-y-6">
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {[
           <StatCard key="u" label="People" value={o.users.total} icon={<Users className="size-5" />} hint={`${o.users.members} members · ${o.users.librarians + o.users.admins} staff`} />,
           <StatCard key="b" label="Titles" value={o.books.titles.toLocaleString()} tone="violet" icon={<Library className="size-5" />} hint={`${o.books.copies.toLocaleString()} copies`} />,
@@ -68,7 +68,7 @@ function Overview() {
           </div>
         ))}
       </div>
-      <div className="grid gap-6 lg:grid-cols-5">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
         <Card className="lg:col-span-3">
           <CardHeader title="New accounts" description={`${signups} in the last 30 days`} />
           <div className="flex h-44 items-end gap-1 px-5 pb-5" role="img" aria-label={`${signups} new accounts in the last 30 days`}>
@@ -133,7 +133,7 @@ function StorageCard() {
         description={where}
         action={<Badge tone={bucket ? 'green' : 'amber'}>{badge}</Badge>}
       />
-      <div className="grid gap-4 px-5 pb-5 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 px-5 pb-5 sm:grid-cols-3">
         <div className="min-w-0">
           <p className="text-xs text-slate-500 dark:text-slate-400">{bucket ? 'Bucket' : 'Where'}</p>
           <p className="truncate font-mono text-sm text-slate-800 dark:text-slate-100" title={st.location}>
@@ -746,10 +746,10 @@ function FreeBooksSection() {
   const pct = s && s.freeBooks ? Math.round((s.stored / s.freeBooks) * 100) : 0
 
   return (
-    <div className="grid gap-6 lg:grid-cols-2">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
       <Card>
         <CardHeader title="Add a free book" description="Copy the number from a Project Gutenberg address, like gutenberg.org/ebooks/1342 for Pride and Prejudice." />
-        <form onSubmit={importBook} className="grid gap-4 p-5 sm:grid-cols-[1fr_8rem_auto] sm:items-end">
+        <form onSubmit={importBook} className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-[minmax(0,1fr)_8rem_auto] sm:items-end">
           <Field label="Book number">{(id) => <Input id={id} inputMode="numeric" value={number} onChange={(e) => setNumber(e.target.value)} placeholder="1342" />}</Field>
           <Field label="Copies">{(id) => <Input id={id} type="number" min={0} max={50} value={copies} onChange={(e) => setCopies(e.target.value)} />}</Field>
           <Button type="submit" loading={importing}>
@@ -807,7 +807,7 @@ export default function AdminPage() {
   return (
     <>
       <PageHeader title="Admin portal" description="Everything about the library in one place: people, books, reviews, reading and rules." />
-      <nav className="-mx-4 mb-6 flex gap-1 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:px-0" aria-label="Admin sections">
+      <nav className="relative -mx-4 mb-6 flex gap-1 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:px-0" aria-label="Admin sections">
         {SECTIONS.map((s) => (
           <button
             key={s.value}
