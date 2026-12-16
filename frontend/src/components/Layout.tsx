@@ -119,7 +119,7 @@ const themeOptions: { value: ThemeChoice; label: string; icon: typeof Sun }[] = 
   { value: 'system', label: 'System', icon: Monitor },
 ]
 
-export function ThemeToggle() {
+export function ThemeToggle({ className }: { className?: string } = {}) {
   const { theme, setTheme, resolved } = useTheme()
   const next: ThemeChoice = theme === 'light' ? 'dark' : theme === 'dark' ? 'system' : 'light'
   const Icon = theme === 'system' ? Monitor : resolved === 'dark' ? Moon : Sun
@@ -127,7 +127,10 @@ export function ThemeToggle() {
     <button
       type="button"
       onClick={() => setTheme(next)}
-      className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+      className={
+        className ??
+        'rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white'
+      }
       aria-label={`Theme: ${theme}. Switch to ${next}`}
       title={`Theme: ${titleCase(theme)}`}
     >

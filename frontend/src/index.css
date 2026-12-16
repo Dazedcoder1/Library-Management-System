@@ -304,3 +304,8 @@
   text-decoration: underline;
   text-underline-offset: 0.2em;
 }
+
+/* Humanist sans for the editorial front page; Gill Sans where the system has it. */
+.font-editorial {
+  font-family: "Gill Sans", "Gill Sans MT", "Gill Sans Nova", "Seravek", "Lato", "Trebuchet MS", var(--font-sans);
+}

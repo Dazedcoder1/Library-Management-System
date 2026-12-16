@@ -4,7 +4,7 @@ import { LANGUAGES, setLang, useLang } from '../i18n'
 import { cn } from '../lib/cn'
 
 /** Picks the site's language: English, Hindi or Bengali. */
-export function LanguageMenu({ className }: { className?: string }) {
+export function LanguageMenu({ className, buttonClassName }: { className?: string; buttonClassName?: string }) {
   const lang = useLang()
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
@@ -30,7 +30,10 @@ export function LanguageMenu({ className }: { className?: string }) {
         aria-haspopup="menu"
         aria-label="Language"
         title="Language"
-        className="flex items-center gap-1 rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+        className={
+          buttonClassName ??
+          'flex items-center gap-1 rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200'
+        }
       >
         <Languages className="size-5" />
         <span className="text-xs font-semibold uppercase" translate="no">

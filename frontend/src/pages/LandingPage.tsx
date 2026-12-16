@@ -1,18 +1,21 @@
-import { LanguageMenu } from '../components/LanguageMenu'
-import { InstallButton } from '../components/OfflineBits'
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowRight, BookHeart, BookMarked, BookOpenText, LogIn, Search, ShoppingBag, Sparkles, Type } from 'lucide-react'
+import { Search } from 'lucide-react'
 import { booksApi, type BookQuery } from '../api/endpoints'
+import type { BookSummary as Book } from '../api/types'
 import { BookCover } from '../components/BookCover'
-import { BookTile } from '../components/BookTile'
-import { Brand, ThemeToggle } from '../components/Layout'
+import { ThemeToggle } from '../components/Layout'
+import { LanguageMenu } from '../components/LanguageMenu'
+import { InstallButton } from '../components/OfflineBits'
 import { Reveal } from '../components/Reveal'
-import { Button, Skeleton } from '../components/ui'
-import { useSettings } from '../hooks/settings'
+import { Skeleton } from '../components/ui'
+import { usePrice, useSettings } from '../hooks/settings'
 import { cn } from '../lib/cn'
-import { genreStyle } from '../lib/genres'
+
+// An editorial front page in the manner of a literary foundation's site: a black bar of
+// tabs, a red masthead with a quote, black-and-white pictures, capital headings, thin rules
+// and a dark shelf of books. Square corners throughout.
 
 function useBooks(query: BookQuery, size: number) {
   return useQuery({
@@ -26,97 +29,111 @@ function count(n: number | undefined) {
   return n === undefined ? '–' : n.toLocaleString()
 }
 
-const features = [
-  {
-    icon: Type,
-    title: 'Reads like a real book',
-    text: 'Turn pages, pick from 11 fonts, change the size, margins and paper colour. Your place is saved.',
-    tint: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300',
-  },
-  {
-    icon: BookMarked,
-    title: 'Borrow and reserve',
-    text: 'See what is on the shelf right now, place a hold and get a message when it is ready to collect.',
-    tint: 'bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300',
-  },
-  {
-    icon: ShoppingBag,
-    title: 'Paid books in one place',
-    text: 'Newer titles have their own section with prices, so you can borrow a copy or buy your own.',
-    tint: 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300',
-  },
-  {
-    icon: BookHeart,
-    title: 'Your own shelf',
-    text: 'Keep a want-to-read list, track what you finish and pick up where you left off on any device.',
-    tint: 'bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300',
-  },
-]
+const RED = 'bg-[#cf2129]'
+const RED_TEXT = 'text-[#cf2129] dark:text-[#ff5a5f]'
 
-const steps = [
-  {
-    title: 'Find a book',
-    text: 'Search by title, author or subject, or browse by genre.',
-  },
-  {
-    title: 'Read or borrow',
-    text: 'Free classics open in the reader. For others, borrow a copy or buy one.',
-  },
-  {
-    title: 'Keep going',
-    text: 'Your shelf remembers your page, your lists and your loans.',
-  },
-]
+/** A small capitals link with a red arrow in front, like "▸ SEE ALL BOOKS". */
+function ArrowLink({ to, children, light = false }: { to: string; children: ReactNode; light?: boolean }) {
+  return (
+    <Link
+      to={to}
+      className={cn(
+        'group inline-flex items-center gap-2 text-sm font-semibold uppercase tracking-wider',
+        light ? 'text-white hover:text-white/80' : 'text-neutral-900 hover:text-[#cf2129] dark:text-white dark:hover:text-[#ff5a5f]',
+      )}
+    >
+      <span className={cn('text-xs transition group-hover:translate-x-0.5', light ? 'text-[#ff5a5f]' : RED_TEXT)} aria-hidden>
+        ▶
+      </span>
+      {children}
+    </Link>
+  )
+}
 
-function BookRow({
-  title,
-  subtitle,
-  query,
-  href,
-  tone,
-}: {
-  title: string
-  subtitle: string
-  query: BookQuery
-  href: string
-  tone: 'emerald' | 'amber'
-}) {
+function SectionTitle({ children, light = false }: { children: ReactNode; light?: boolean }) {
+  return (
+    <h2 className={cn('text-2xl font-semibold uppercase tracking-wide sm:text-[1.7rem]', light ? 'text-white' : 'text-neutral-900 dark:text-white')}>
+      {children}
+    </h2>
+  )
+}
+
+/** Covers set out in black and white, used as the picture behind a tile. */
+function CoverWall({ books, cols = 3, className }: { books: Book[]; cols?: number; className?: string }) {
+  return (
+    <div
+      className={cn('absolute inset-0 grid gap-1 opacity-90 grayscale contrast-125', className)}
+      style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
+      aria-hidden
+    >
+      {books.map((b) => (
+        <BookCover key={b.id} title={b.title} authors={b.authors} coverUrl={b.coverUrl} className="h-full rounded-none shadow-none ring-0" />
+      ))}
+    </div>
+  )
+}
+
+/** One cover with its title under it, for the dark shelf. */
+function ShelfBook({ book }: { book: Book }) {
+  const price = usePrice()
+  return (
+    <Link to={`/books/${book.id}`} className="group block text-center focus-visible:outline-none">
+      <div className="mx-auto w-full max-w-[9.5rem] transition duration-300 group-hover:-translate-y-1 group-focus-visible:ring-2 group-focus-visible:ring-[#ff5a5f]">
+        <BookCover title={book.title} authors={book.authors} coverUrl={book.coverUrl} className="rounded-none shadow-lg shadow-black/40 ring-0" />
+      </div>
+      <p className="mx-auto mt-3 line-clamp-2 max-w-[9.5rem] text-sm font-semibold leading-snug text-white" translate="no">
+        {book.title}
+      </p>
+      {book.price != null && <p className="mt-1 text-sm text-[#ff8a8e]">{price(book.price)}</p>}
+    </Link>
+  )
+}
+
+function Shelf({ title, query, href, more }: { title: string; query: BookQuery; href: string; more: string }) {
   const books = useBooks(query, 6)
   if (books.data && books.data.content.length === 0) return null
   return (
-    <Reveal as="section" className="mt-16" aria-label={title}>
-      <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">{title}</h2>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{subtitle}</p>
-        </div>
-        <Link
-          to={href}
-          className={cn(
-            'inline-flex items-center gap-1 text-sm font-semibold',
-            tone === 'amber'
-              ? 'text-amber-700 hover:text-amber-600 dark:text-amber-300'
-              : 'text-emerald-700 hover:text-emerald-600 dark:text-emerald-300',
-          )}
-        >
-          See all <ArrowRight className="size-4" />
-        </Link>
-      </div>
-      <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-6">
+    <Reveal as="section" className="border-t border-white/15 py-12 first:border-t-0" aria-label={title}>
+      <SectionTitle light>{title}</SectionTitle>
+      <div className="mt-8 grid grid-cols-2 gap-x-6 gap-y-8 sm:grid-cols-3 lg:grid-cols-6">
         {books.data
-          ? books.data.content.map((b) => <BookTile key={b.id} book={b} />)
+          ? books.data.content.map((b) => <ShelfBook key={b.id} book={b} />)
           : Array.from({ length: 6 }).map((_, i) => (
               <div key={i}>
-                <Skeleton className="aspect-[2/3] w-full" />
-                <Skeleton className="mt-2.5 h-4 w-4/5" />
+                <Skeleton className="mx-auto aspect-[2/3] w-full max-w-[9.5rem] rounded-none bg-white/10" />
+                <Skeleton className="mx-auto mt-3 h-4 w-3/4 rounded-none bg-white/10" />
               </div>
             ))}
+      </div>
+      <div className="mt-8 text-right">
+        <ArrowLink to={href} light>
+          {more}
+        </ArrowLink>
       </div>
     </Reveal>
   )
 }
 
-/** The front page for visitors who aren't signed in: what the library offers and a quick way in. */
+const offers = [
+  {
+    title: 'Reads like a real book',
+    text: 'Turn pages, pick from 11 fonts, change the size, margins and paper colour. Your place is saved.',
+  },
+  {
+    title: 'Borrow and reserve',
+    text: 'See what is on the shelf right now, place a hold and get a message when it is ready to collect.',
+  },
+  {
+    title: 'Paid books in one place',
+    text: 'Newer titles have their own section with prices, so you can borrow a copy or buy your own.',
+  },
+  {
+    title: 'Listen, highlight and keep notes',
+    text: 'Have a chapter read aloud, mark the lines you love and share them as quote pictures.',
+  },
+]
+
+/** The front page for visitors who aren't signed in. */
 export function LandingPage() {
   const navigate = useNavigate()
   const { libraryName, allowRegistration } = useSettings()
@@ -126,13 +143,15 @@ export function LandingPage() {
     queryFn: booksApi.genres,
     staleTime: 5 * 60_000,
   })
-  const popular = useBooks({ sort: 'popular' }, 7)
+  const popular = useBooks({ sort: 'popular' }, 24)
   const free = useBooks({ paid: false }, 1)
   const paid = useBooks({ paid: true }, 1)
   const total = genres.data?.reduce((n, g) => n + g.count, 0)
-  const topGenres = [...(genres.data ?? [])].sort((a, b) => b.count - a.count).slice(0, 12)
+  const topGenres = [...(genres.data ?? [])].sort((a, b) => b.count - a.count).slice(0, 15)
   const withCovers = popular.data?.content.filter((b) => b.coverUrl) ?? []
-  const covers = (withCovers.length >= 3 ? withCovers : (popular.data?.content ?? [])).slice(0, 5)
+  const pool = withCovers.length >= 12 ? withCovers : (popular.data?.content ?? [])
+  const wall = pool.slice(0, 12)
+  const tiles = [pool.slice(12, 16), pool.slice(16, 20), pool.slice(20, 24)]
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
@@ -141,308 +160,275 @@ export function LandingPage() {
 
   const joinLink = allowRegistration ? '/register' : '/login'
   const joinLabel = allowRegistration ? 'Join free' : 'Sign in'
+  const darkControl =
+    'flex items-center gap-1 p-2 text-white/80 hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white'
+
+  const steps = [
+    { title: 'Find a book', text: 'Search by title, author or subject, or browse by genre.', to: '/catalogue', books: tiles[0] },
+    {
+      title: 'Read or borrow',
+      text: 'Free classics open in the reader. For others, borrow a copy or buy one.',
+      to: '/catalogue?paid=false',
+      books: tiles[1],
+    },
+    { title: 'Keep going', text: 'Your shelf remembers your page, your lists and your loans.', to: joinLink, books: tiles[2] },
+  ]
 
   return (
-    <div className="min-h-dvh bg-white text-slate-900 dark:bg-slate-950 dark:text-white">
-      <header className="sticky top-0 z-30 border-b border-slate-200/70 bg-white/80 backdrop-blur-md dark:border-slate-800/70 dark:bg-slate-950/80">
-        <div className="mx-auto flex h-16 max-w-7xl items-center gap-4 px-4 sm:px-6 lg:px-8">
-          <Brand />
-          <nav className="ml-6 hidden items-center gap-1 md:flex" aria-label="Main">
+    <div className="font-editorial min-h-dvh bg-white text-neutral-900 dark:bg-neutral-950 dark:text-white">
+      {/* Black bar of tabs */}
+      <div className="bg-black text-white">
+        <div className="mx-auto flex h-14 max-w-6xl items-stretch px-4 sm:px-6">
+          <nav className="flex items-stretch" aria-label="Sections">
+            <Link to="/" className={cn(RED, 'flex items-center px-4 text-xs font-semibold uppercase leading-tight tracking-wide sm:px-6')}>
+              Shelfwise
+            </Link>
+            <Link
+              to="/catalogue?paid=false"
+              className="hidden items-center px-4 text-xs font-semibold uppercase leading-tight tracking-wide text-white/85 hover:bg-white/10 hover:text-white sm:flex sm:px-6"
+            >
+              Free to read
+            </Link>
+            <Link
+              to="/paid"
+              className="hidden items-center px-4 text-xs font-semibold uppercase leading-tight tracking-wide text-white/85 hover:bg-white/10 hover:text-white sm:flex sm:px-6"
+            >
+              Paid books
+            </Link>
+          </nav>
+          <div className="ml-auto flex items-center gap-1">
+            <InstallButton className={cn(darkControl, 'h-9 shrink-0 whitespace-nowrap text-sm')} />
+            <LanguageMenu buttonClassName={darkControl} />
+            <ThemeToggle className={darkControl} />
+            <Link to="/login" className="ml-1 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-white/85 hover:bg-white/10 hover:text-white">
+              Sign in
+            </Link>
+          </div>
+        </div>
+      </div>
+
+      {/* Red masthead */}
+      <header className={cn(RED, 'text-white')}>
+        <div className="mx-auto max-w-6xl px-4 pt-10 sm:px-6 sm:pt-12">
+          <div className="flex items-start justify-between gap-6">
+            <div className="animate-hero-in min-w-0">
+              <h1 className="text-4xl font-medium uppercase leading-none tracking-wide sm:text-5xl" translate="no">
+                {libraryName}
+              </h1>
+              <p className="mt-4 max-w-2xl text-lg font-light italic text-white/95 sm:text-2xl">
+                ‘A library that never closes: thousands of books, free to read and open to everyone.’
+              </p>
+            </div>
+            <Link
+              to={joinLink}
+              className="hidden shrink-0 border-2 border-white px-4 py-3 text-center text-sm font-semibold uppercase leading-snug tracking-wide transition hover:bg-white hover:text-[#cf2129] sm:block"
+            >
+              {joinLabel}
+            </Link>
+          </div>
+          <nav className="mt-8 flex flex-wrap gap-x-8 gap-y-1 pb-4 sm:mt-14" aria-label="Main">
             {[
               { to: '/discover', label: 'Discover' },
               { to: '/catalogue', label: 'Browse' },
               { to: '/catalogue?paid=false', label: 'Free to read' },
               { to: '/paid', label: 'Paid books' },
+              { to: '/ask', label: 'Ask a librarian' },
             ].map((l) => (
               <Link
                 key={l.to}
                 to={l.to}
-                className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+                className="border-b-2 border-transparent py-2 text-base font-medium uppercase tracking-wide hover:border-white sm:text-lg"
               >
                 {l.label}
               </Link>
             ))}
+            <Link to={joinLink} className="border-b-2 border-transparent py-2 text-base font-medium uppercase tracking-wide hover:border-white sm:hidden">
+              {joinLabel}
+            </Link>
           </nav>
-          <div className="ml-auto flex items-center gap-2">
-            <InstallButton />
-            <LanguageMenu />
-            <ThemeToggle />
-            <Link
-              to="/login"
-              className="hidden items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 sm:inline-flex dark:text-slate-200 dark:hover:bg-slate-800"
-            >
-              <LogIn className="size-4" /> Sign in
-            </Link>
-            <Link to={joinLink}>
-              <Button size="sm">{joinLabel}</Button>
-            </Link>
-          </div>
         </div>
       </header>
 
       <main>
-        {/* Hero */}
-        <section className="relative overflow-hidden">
-          <div
-            className="pointer-events-none absolute inset-0 bg-gradient-to-b from-indigo-50 via-white to-white dark:from-indigo-500/10 dark:via-slate-950 dark:to-slate-950"
-            aria-hidden
-          />
-          <div
-            className="animate-drift pointer-events-none absolute -right-24 top-10 size-96 rounded-full bg-violet-300/30 blur-3xl dark:bg-violet-500/15"
-            aria-hidden
-          />
-          <div
-            className="animate-drift-slow pointer-events-none absolute -left-24 top-48 size-80 rounded-full bg-indigo-300/30 blur-3xl dark:bg-indigo-500/15"
-            aria-hidden
-          />
-          <div className="relative mx-auto grid max-w-7xl items-center gap-12 px-4 pb-16 pt-14 sm:px-6 lg:grid-cols-[1.1fr_1fr] lg:px-8 lg:pb-24 lg:pt-20">
-            <div className="animate-hero-in">
-              <p className="inline-flex items-center gap-1.5 rounded-full bg-indigo-100 px-3 py-1 text-xs font-semibold text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-200">
-                <Sparkles className="size-3.5" /> {libraryName}
-              </p>
-              <h1 className="mt-5 text-4xl font-semibold leading-[1.1] tracking-tight sm:text-5xl lg:text-6xl">
-                Your library,{' '}
-                <span className="bg-gradient-to-r from-indigo-600 to-violet-600 bg-clip-text text-transparent dark:from-indigo-300 dark:to-violet-300">
-                  open every hour
+        {/* Grey band: black-and-white feature and a dark text panel */}
+        <section className="bg-neutral-200 py-10 sm:py-14 dark:bg-neutral-900" aria-label="Start reading">
+          <div className="mx-auto grid max-w-6xl gap-4 px-4 sm:px-6 lg:grid-cols-[1.75fr_1fr]">
+            <Link to="/catalogue?paid=false" className="group relative block min-h-[22rem] overflow-hidden bg-neutral-800 sm:min-h-[26rem]">
+              {wall.length > 0 && <CoverWall books={wall} cols={6} className="transition duration-700 group-hover:scale-[1.03]" />}
+              <div className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/60 to-black/20" aria-hidden />
+              <div className="relative flex h-full min-h-[22rem] flex-col justify-between p-6 sm:min-h-[26rem] sm:p-10">
+                <div>
+                  <p className="text-3xl font-bold uppercase leading-[1.05] text-white sm:text-5xl">Read the classics</p>
+                  <p className="mt-2 text-5xl font-bold leading-none text-[#ff3b42] sm:text-7xl">
+                    {free.data ? (
+                      <>
+                        {count(free.data.totalElements)} <span className="text-3xl sm:text-5xl">free</span>
+                      </>
+                    ) : (
+                      <Skeleton className="h-12 w-56 rounded-none bg-white/15 sm:h-16 sm:w-80" />
+                    )}
+                  </p>
+                </div>
+                <span className="inline-flex w-fit items-center gap-3 bg-black px-5 py-3 text-sm font-semibold uppercase tracking-wider text-white sm:text-lg">
+                  Start reading free
+                  <span className="text-[#ff3b42] transition group-hover:translate-x-1" aria-hidden>
+                    ▶
+                  </span>
                 </span>
-              </h1>
-              <p className="mt-5 max-w-xl text-lg leading-relaxed text-slate-600 dark:text-slate-300">
-                Read {free.data ? `${count(free.data.totalElements)} classics` : 'thousands of classics'} free in your browser, borrow print
-                copies, and find newer titles in the paid books section.
-              </p>
-              <form
-                onSubmit={submit}
-                className="mt-8 flex max-w-xl gap-2 rounded-2xl bg-white p-1.5 shadow-xl shadow-indigo-900/10 ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800"
-              >
-                <label htmlFor="landing-search" className="sr-only">
-                  Search books
-                </label>
-                <div className="relative flex-1">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
+              </div>
+            </Link>
+
+            <div className="flex flex-col justify-between bg-[#33312e] p-6 text-white sm:p-8">
+              <div>
+                <p className="text-lg font-light leading-relaxed text-white/90">
+                  Read {free.data ? `${count(free.data.totalElements)} classics` : 'thousands of classics'} free in your browser, borrow print
+                  copies, and find newer titles in the paid books section.
+                </p>
+                <form onSubmit={submit} className="mt-6 flex border-2 border-white/70 focus-within:border-white" role="search">
+                  <label htmlFor="landing-search" className="sr-only">
+                    Search books
+                  </label>
                   <input
                     id="landing-search"
                     type="search"
                     value={q}
                     onChange={(e) => setQ(e.target.value)}
                     placeholder="Search a title, author or subject"
-                    className="h-12 w-full rounded-xl border-0 bg-transparent pl-9 pr-3 text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-0 dark:text-white"
+                    className="h-12 min-w-0 flex-1 border-0 bg-transparent px-3 text-white placeholder:text-white/55 focus:outline-none focus:ring-0"
                   />
-                </div>
-                <button
-                  type="submit"
-                  className="rounded-xl bg-indigo-600 px-5 text-sm font-semibold text-white transition hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2"
-                >
-                  Search
-                </button>
-              </form>
-              <div className="mt-5 flex flex-wrap gap-3">
-                <Link to="/catalogue?paid=false">
-                  <Button variant="outline">
-                    <BookOpenText className="size-4" /> Start reading free
-                  </Button>
-                </Link>
-                <Link to="/paid">
-                  <Button variant="outline">
-                    <ShoppingBag className="size-4" /> See paid books
-                  </Button>
-                </Link>
+                  <button type="submit" aria-label="Search" title="Search" className={cn(RED, 'px-4 text-white hover:brightness-110')}>
+                    <Search className="size-5" />
+                  </button>
+                </form>
               </div>
-            </div>
-
-            {/* Cover collage */}
-            <div className="relative mx-auto hidden h-[420px] w-full max-w-md sm:block" aria-hidden>
-              {covers.length ? (
-                covers.map((b, i) => {
-                  const spots = [
-                    'left-[30%] top-6 z-30 w-44 rotate-0',
-                    'left-0 top-20 z-20 w-36 -rotate-6',
-                    'right-0 top-16 z-20 w-36 rotate-6',
-                    'left-[8%] bottom-0 z-10 w-32 -rotate-12 opacity-90',
-                    'right-[6%] bottom-2 z-10 w-32 rotate-12 opacity-90',
-                  ]
-                  return (
-                    <div
-                      key={b.id}
-                      className={cn('animate-float absolute drop-shadow-2xl', spots[i])}
-                      style={{ animationDelay: `${i * 0.7}s` }}
-                    >
-                      <BookCover title={b.title} authors={b.authors} coverUrl={b.coverUrl} className="shadow-2xl" />
-                    </div>
-                  )
-                })
-              ) : (
-                <Skeleton className="absolute left-[30%] top-6 aspect-[2/3] w-44" />
-              )}
+              <dl className="mt-8 grid grid-cols-2 gap-x-4 gap-y-5 border-t border-white/20 pt-6">
+                {[
+                  { label: 'books in the catalogue', value: count(total) },
+                  { label: 'free to read online', value: count(free.data?.totalElements) },
+                  { label: 'paid titles', value: count(paid.data?.totalElements) },
+                  { label: 'genres', value: count(genres.data?.length) },
+                ].map((s) => (
+                  <div key={s.label} className="flex flex-col-reverse">
+                    <dt className="text-xs uppercase tracking-wider text-white/65">{s.label}</dt>
+                    <dd className="text-2xl font-semibold">{s.value}</dd>
+                  </div>
+                ))}
+              </dl>
             </div>
           </div>
         </section>
 
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          {/* Numbers */}
-          <Reveal as="section" aria-label="The library in numbers" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {[
-              { label: 'books in the catalogue', value: count(total) },
-              {
-                label: 'free to read online',
-                value: count(free.data?.totalElements),
-              },
-              { label: 'paid titles', value: count(paid.data?.totalElements) },
-              { label: 'genres', value: count(genres.data?.length) },
-            ].map((s) => (
-              <div key={s.label} className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-                <p className="text-3xl font-semibold tracking-tight">{s.value}</p>
-                <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{s.label}</p>
-              </div>
-            ))}
-          </Reveal>
-
-          {/* Features */}
-          <Reveal as="section" className="mt-20" aria-label="What you can do">
-            <h2 className="text-center text-3xl font-semibold tracking-tight">Everything a reader needs</h2>
-            <p className="mx-auto mt-2 max-w-xl text-center text-slate-500 dark:text-slate-400">
-              One place to read, borrow and keep track of books.
-            </p>
-            <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {features.map((f, i) => (
-                <div
-                  key={f.title}
-                  style={{ animationDelay: `${i * 80}ms` }}
-                  className="animate-fade-up rounded-2xl border border-slate-200 bg-white p-6 transition hover:-translate-y-1 hover:shadow-lg dark:border-slate-800 dark:bg-slate-900"
-                >
-                  <span className={cn('flex size-11 items-center justify-center rounded-xl', f.tint)}>
-                    <f.icon className="size-5" />
-                  </span>
-                  <h3 className="mt-4 font-semibold">{f.title}</h3>
-                  <p className="mt-1.5 text-sm leading-relaxed text-slate-600 dark:text-slate-400">{f.text}</p>
-                </div>
-              ))}
+        <div className="mx-auto max-w-6xl px-4 sm:px-6">
+          {/* What we offer */}
+          <Reveal as="section" className="grid gap-10 py-14 lg:grid-cols-[2fr_1fr]" aria-label="What you can do">
+            <div>
+              <SectionTitle>What we offer</SectionTitle>
+              <p className="mt-4 max-w-2xl text-lg font-light leading-relaxed text-neutral-700 dark:text-neutral-300">
+                One place to read, borrow and keep track of books.
+              </p>
+              <dl className="mt-8 grid gap-x-10 gap-y-7 sm:grid-cols-2">
+                {offers.map((o) => (
+                  <div key={o.title} className="border-l-4 border-[#cf2129] pl-4">
+                    <dt className="font-semibold uppercase tracking-wide">{o.title}</dt>
+                    <dd className="mt-1.5 leading-relaxed text-neutral-600 dark:text-neutral-400">{o.text}</dd>
+                  </div>
+                ))}
+              </dl>
             </div>
+            <aside className="self-start border-t-4 border-black pt-6 dark:border-white">
+              <h3 className="text-lg font-semibold uppercase tracking-wide">Start your shelf today</h3>
+              <p className="mt-3 leading-relaxed text-neutral-600 dark:text-neutral-400">
+                {allowRegistration
+                  ? 'A free account lets you borrow, reserve, save your reading place and keep your lists.'
+                  : 'Sign in with your library card to borrow, reserve and keep your lists.'}
+              </p>
+              <div className="mt-5 flex flex-col items-start gap-3">
+                <ArrowLink to={joinLink}>{allowRegistration ? 'Create a free account' : 'Sign in'}</ArrowLink>
+                <ArrowLink to="/discover">Look around first</ArrowLink>
+              </div>
+            </aside>
           </Reveal>
 
-          <BookRow
-            title="Free to read today"
-            subtitle="Classics you can open in the reader right now."
-            query={{ paid: false, sort: 'popular' }}
-            href="/catalogue?paid=false"
-            tone="emerald"
-          />
-          <BookRow
-            title="Paid books"
-            subtitle="Newer titles to borrow from the library or buy your own."
-            query={{ paid: true, sort: 'popular' }}
-            href="/paid"
-            tone="amber"
-          />
-
-          {/* Genres */}
-          {topGenres.length > 0 && (
-            <Reveal as="section" className="mt-16" aria-label="Popular genres">
-              <h2 className="text-2xl font-semibold tracking-tight">Pick a genre</h2>
-              <div className="mt-5 flex flex-wrap gap-2">
-                {topGenres.map((g) => {
-                  const { icon: Icon, tint } = genreStyle(g.genre)
-                  return (
-                    <Link
-                      key={g.genre}
-                      to={`/catalogue?genre=${encodeURIComponent(g.genre)}`}
-                      className="group inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white py-1.5 pl-1.5 pr-4 text-sm font-medium transition hover:-translate-y-0.5 hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
-                    >
-                      <span className={cn('flex size-7 items-center justify-center rounded-full', tint)}>
-                        <Icon className="size-3.5" />
-                      </span>
-                      {g.genre}
-                      <span className="text-xs text-slate-400">{g.count.toLocaleString()}</span>
-                    </Link>
-                  )
-                })}
-                <Link
-                  to="/catalogue"
-                  className="inline-flex items-center gap-1 rounded-full px-4 py-1.5 text-sm font-semibold text-indigo-600 hover:text-indigo-500 dark:text-indigo-300"
-                >
-                  All genres <ArrowRight className="size-4" />
-                </Link>
-              </div>
-            </Reveal>
-          )}
-
-          {/* How it works */}
-          <Reveal as="section" className="mt-20" aria-label="How it works">
-            <h2 className="text-center text-3xl font-semibold tracking-tight">How it works</h2>
-            <ol className="mt-10 grid gap-6 sm:grid-cols-3">
-              {steps.map((s, i) => (
-                <li key={s.title} className="relative rounded-2xl bg-slate-50 p-6 dark:bg-slate-900/60">
-                  <span className="flex size-9 items-center justify-center rounded-full bg-indigo-600 text-sm font-semibold text-white">
-                    {i + 1}
-                  </span>
-                  <h3 className="mt-4 font-semibold">{s.title}</h3>
-                  <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">{s.text}</p>
+          {/* Three picture tiles */}
+          <Reveal as="section" className="border-t border-neutral-900 py-14 dark:border-white/30" aria-label="How it works">
+            <SectionTitle>How it works</SectionTitle>
+            <ol className="mt-8 grid gap-6 sm:grid-cols-3">
+              {steps.map((s) => (
+                <li key={s.title}>
+                  <Link to={s.to} className="group block">
+                    <div className="relative flex aspect-[4/3] items-center justify-center overflow-hidden bg-neutral-800">
+                      {s.books.length > 0 && <CoverWall books={s.books} cols={4} className="transition duration-700 group-hover:scale-105" />}
+                      <div className="absolute inset-0 bg-black/65 transition group-hover:bg-black/55" aria-hidden />
+                      <p className="relative px-4 text-center text-3xl font-bold uppercase leading-tight text-white [text-shadow:0_2px_12px_rgb(0_0_0/0.7)]">{s.title}</p>
+                    </div>
+                  </Link>
+                  <p className="mt-3 leading-relaxed text-neutral-600 dark:text-neutral-400">{s.text}</p>
                 </li>
               ))}
             </ol>
           </Reveal>
-
-          {/* Call to action */}
-          <Reveal
-            as="section"
-            className="relative mt-20 overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-600 via-violet-600 to-fuchsia-600 px-6 py-12 text-center text-white sm:px-12"
-            aria-label="Get started"
-          >
-            <div
-              className="animate-drift pointer-events-none absolute -right-16 -top-16 size-72 rounded-full bg-white/10 blur-2xl"
-              aria-hidden
-            />
-            <h2 className="relative text-3xl font-semibold tracking-tight">Start your shelf today</h2>
-            <p className="relative mx-auto mt-3 max-w-lg text-indigo-100">
-              {allowRegistration
-                ? 'A free account lets you borrow, reserve, save your reading place and keep your lists.'
-                : 'Sign in with your library card to borrow, reserve and keep your lists.'}
-            </p>
-            <div className="relative mt-7 flex flex-wrap justify-center gap-3">
-              <Link to={joinLink}>
-                <button
-                  type="button"
-                  className="rounded-xl bg-white px-6 py-3 text-sm font-semibold text-indigo-700 shadow-lg transition hover:-translate-y-0.5 hover:shadow-xl"
-                >
-                  {allowRegistration ? 'Create a free account' : 'Sign in'}
-                </button>
-              </Link>
-              <Link to="/discover">
-                <button
-                  type="button"
-                  className="rounded-xl bg-white/15 px-6 py-3 text-sm font-semibold text-white ring-1 ring-white/30 transition hover:bg-white/25"
-                >
-                  Look around first
-                </button>
-              </Link>
-            </div>
-          </Reveal>
         </div>
+
+        {/* The dark shelf */}
+        <section className="bg-[#33312e] text-white" aria-label="Books">
+          <div className="mx-auto max-w-6xl px-4 sm:px-6">
+            <Shelf title="Popular books" query={{ sort: 'popular' }} href="/catalogue" more="See all books" />
+            <Shelf title="Free to read today" query={{ paid: false, sort: 'popular' }} href="/catalogue?paid=false" more="See all free books" />
+            <Shelf title="Paid books" query={{ paid: true, sort: 'popular' }} href="/paid" more="See all paid books" />
+
+            {topGenres.length > 0 && (
+              <Reveal as="section" className="border-t border-white/15 py-12" aria-label="Popular genres">
+                <SectionTitle light>Browse by genre</SectionTitle>
+                <ul className="mt-6 grid gap-x-8 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {topGenres.map((g) => (
+                    <li key={g.genre}>
+                      <Link to={`/catalogue?genre=${encodeURIComponent(g.genre)}`} className="group flex items-baseline gap-2 text-white/90 hover:text-white">
+                        <span className="text-xs text-[#ff5a5f]" aria-hidden>
+                          ▶
+                        </span>
+                        <span className="font-medium uppercase tracking-wide group-hover:underline">{g.genre}</span>
+                        <span className="text-sm text-white/50">{g.count.toLocaleString()}</span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </Reveal>
+            )}
+          </div>
+        </section>
       </main>
 
-      <footer className="mt-20 border-t border-slate-200 dark:border-slate-800">
-        <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-10 sm:flex-row sm:items-start sm:justify-between sm:px-6 lg:px-8">
+      <footer className="bg-[#1f1e1c] text-white">
+        <div className="mx-auto grid max-w-6xl gap-8 px-4 py-12 sm:grid-cols-[1.4fr_1fr_1fr] sm:px-6">
           <div>
-            <Brand />
-            <p className="mt-3 max-w-xs text-sm text-slate-500 dark:text-slate-400">
-              Free books come from Project Gutenberg and are in the public domain.
+            <p className="text-lg font-medium uppercase tracking-wide" translate="no">
+              {libraryName}
             </p>
+            <p className="mt-3 max-w-xs text-sm leading-relaxed text-white/65">Free books come from Project Gutenberg and are in the public domain.</p>
           </div>
-          <div className="grid grid-cols-2 gap-x-12 gap-y-2 text-sm">
-            <Link to="/discover" className="text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">
+          <nav className="flex flex-col items-start gap-2 text-sm" aria-label="Footer">
+            <Link to="/discover" className="text-white/75 hover:text-white">
               Discover
             </Link>
-            <Link to="/catalogue" className="text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">
+            <Link to="/catalogue" className="text-white/75 hover:text-white">
               Browse
             </Link>
-            <Link to="/paid" className="text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">
+            <Link to="/paid" className="text-white/75 hover:text-white">
               Paid books
             </Link>
-            <Link to="/login" className="text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">
+          </nav>
+          <nav className="flex flex-col items-start gap-2 text-sm" aria-label="Account">
+            <Link to="/login" className="text-white/75 hover:text-white">
               Sign in
             </Link>
-          </div>
+            {allowRegistration && (
+              <Link to="/register" className="text-white/75 hover:text-white">
+                Join free
+              </Link>
+            )}
+          </nav>
         </div>
-        <p className="pb-8 text-center text-xs text-slate-400">
+        <p className="border-t border-white/10 px-4 py-5 text-center text-xs text-white/50">
           © {new Date().getFullYear()} {libraryName} · Shelfwise
         </p>
       </footer>
