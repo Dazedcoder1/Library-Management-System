@@ -1,0 +1,68 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>overflow check</title>
+<style>body{font:12px monospace;margin:8px} iframe{border:1px solid #888;height:740px} pre{white-space:pre-wrap;word-break:break-all}</style>
+</head><body>
+<div id="status">starting</div>
+<pre id="out"></pre>
+<iframe id="f" src="index.html"></iframe>
+<script>
+const P = new URLSearchParams(location.search)
+const W = +(P.get('w') || 360)
+const AS = P.get('as') || 'admin'
+const f = document.getElementById('f'); f.style.width = W + 'px'
+const out = document.getElementById('out'), st = document.getElementById('status')
+const base = location.pathname.replace(/\/[^/]*$/, '')
+const sleep = (ms) => new Promise(r => setTimeout(r, ms))
+const ROUTES = {
+  admin: ['/dashboard','/catalogue','/discover','/paid','/books/1','/books/1/edit','/books/new','/circulation','/holds','/fines','/members','/members/2','/members/3','/account','/shelf','/goals','/ask','/admin','/admin?tab=users','/admin?tab=books','/admin?tab=reviews','/admin?tab=activity','/admin?tab=free','/admin?tab=settings','/notifications','/settings','/books/1/read'],
+  member: ['/','/catalogue','/discover','/paid','/books/1','/account','/shelf','/goals','/ask','/notifications','/books/1/read'],
+  guest: ['/','/catalogue','/discover','/paid','/books/1','/login','/register','/ask'],
+}[AS]
+function go(w, path) { w.history.pushState({}, '', base + path); w.dispatchEvent(new PopStateEvent('popstate')) }
+function setVal(w, el, v) { Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype, 'value').set.call(el, v); el.dispatchEvent(new w.Event('input', { bubbles: true })) }
+function describe(e) {
+  const cls = (typeof e.className === 'string' ? e.className : (e.getAttribute('class') || '')).slice(0, 160)
+  const txt = (e.innerText || e.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 50)
+  return `<${e.tagName.toLowerCase()}${e.id ? '#' + e.id : ''}> .${cls} "${txt}"`
+}
+function check(w) {
+  const d = w.document, vw = d.documentElement.clientWidth
+  const res = []
+  const clips = (el) => { for (let a = el.parentElement; a && a !== d.body; a = a.parentElement) { if (w.getComputedStyle(a).overflowX !== 'visible' && a.getBoundingClientRect().right <= vw + 1) return true } return false }
+  for (const e of d.body.querySelectorAll('*')) {
+    const r = e.getBoundingClientRect()
+    if (r.width === 0 || r.right <= vw + 1) continue
+    const s = w.getComputedStyle(e); if (s.visibility === 'hidden' || s.position === 'fixed' && r.left >= vw) continue
+    const p = e.parentElement; if (p && p !== d.body && p.getBoundingClientRect().right > vw + 1 && !(w.getComputedStyle(p).overflowX !== 'visible')) continue
+    if (clips(e)) continue
+    res.push(`  right=${Math.round(r.right)} w=${Math.round(r.width)} ${describe(e)}`)
+  }
+  return { sw: d.documentElement.scrollWidth, vw, res: res.slice(0, 8) }
+}
+async function login(w) {
+  const accounts = { admin: ['admin@library.local', 'admin123'], member: ['member@library.local', 'member123'] }
+  w.localStorage.removeItem('shelfwise.token')
+  if (AS === 'guest') return
+  go(w, '/login'); await sleep(1500)
+  const d = w.document
+  setVal(w, d.querySelector('input[type=email]'), accounts[AS][0])
+  setVal(w, d.querySelector('input[type=password]'), accounts[AS][1])
+  d.querySelector('button[type=submit]').click(); await sleep(2500)
+}
+f.onload = async () => {
+  f.onload = null
+  await sleep(2500)
+  const w = f.contentWindow
+  await login(w)
+  const lines = [`as=${AS} width=${W}`]
+  for (const r of ROUTES) {
+    st.textContent = 'checking ' + r
+    go(w, r); await sleep(3500)
+    const c = check(w)
+    lines.push(`${c.sw > c.vw + 1 ? 'WIDE' : 'ok  '} ${r} scrollWidth=${c.sw}`)
+    if (c.res.length) lines.push(...c.res)
+    out.textContent = lines.join('\n')
+  }
+  st.textContent = 'DONE'
+}
+</script></body></html>
