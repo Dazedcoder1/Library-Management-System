@@ -7,6 +7,7 @@ import { fromCents, loadSettings, money, record, settingsDto, toCents } from '..
 import { addDays, localDate, plusDays, startOfDay } from '../time'
 import { Check, idParam } from '../validate'
 import { activityDto } from './admin'
+import { OPERATIONAL_ACTIONS } from './dashboard'
 
 export function miscRoutes(app: Hono<AppEnv>) {
   // ---- notifications ----
@@ -56,6 +57,7 @@ export function miscRoutes(app: Hono<AppEnv>) {
         (select count(*) from copies where status = 'AVAILABLE') as available,
         (select count(*) from users where role = 'MEMBER') as members,
         (select count(*) from loans where status = 'ACTIVE') as active,
+        (select count(distinct c.book_id) from loans l join copies c on c.id = l.copy_id where l.status = 'ACTIVE') as titles_out,
         (select count(*) from loans where status = 'ACTIVE' and due_at < $1) as overdue,
         (select count(*) from loans where status = 'ACTIVE' and due_at between $1 and $2) as due_today,
         (select count(*) from holds where status = 'WAITING') as waiting,
@@ -81,11 +83,12 @@ export function miscRoutes(app: Hono<AppEnv>) {
        group by b.id, b.title, b.authors, b.cover_url order by count(*) desc, b.id limit 5`, [plusDays(at, -90)])
     const genres = await db.query(
       'select genre, count(*) as n from books where genre is not null group by genre order by count(*) desc, genre')
-    const recent = await db.query('select * from activities order by created_at desc, id desc limit 15')
+    const recent = await db.query(
+      'select * from activities where action = any($1::text[]) order by created_at desc, id desc limit 15', [OPERATIONAL_ACTIONS])
     return c.json({
       totals: {
         titles: n('titles'), copies: n('copies'), availableCopies: n('available'), members: n('members'),
-        activeLoans: n('active'), overdueLoans: n('overdue'), dueToday: n('due_today'), holdsWaiting: n('waiting'),
+        activeLoans: n('active'), titlesOnLoan: n('titles_out'), overdueLoans: n('overdue'), dueToday: n('due_today'), holdsWaiting: n('waiting'),
         holdsReady: n('ready'), outstandingFines: fromCents(toCents(t.fines)),
       },
       loansByDay: [...days].map(([date, [checkouts, returns]]) => ({ date, checkouts, returns })),

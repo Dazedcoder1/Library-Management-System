@@ -240,6 +240,7 @@ export interface Dashboard {
     availableCopies: number
     members: number
     activeLoans: number
+    titlesOnLoan: number
     overdueLoans: number
     dueToday: number
     holdsWaiting: number
@@ -249,8 +250,25 @@ export interface Dashboard {
   loansByDay: { date: string; checkouts: number; returns: number }[]
   popularBooks: { bookId: number; title: string; authors: string; coverUrl: string | null; loans: number }[]
   genreBreakdown: { genre: string; count: number }[]
-  recentActivity: { id: number; actorName: string; action: string; details: string; createdAt: string }[]
+  recentActivity: ActivityEntry[]
 }
+
+/** Figures for the staff overview's charts, over a date range and optionally one genre. */
+export interface DashboardAnalytics {
+  from: string
+  to: string
+  genre: string | null
+  summary: { checkouts: number; returns: number; holdsPlaced: number; newMembers: number }
+  days: { date: string; checkouts: number; returns: number; overdue: number; holdsPlaced: number }[]
+  months: { month: string; checkouts: number; returns: number }[]
+  popularBooks: { bookId: number; title: string; authors: string; coverUrl: string | null; loans: number }[]
+  activeMembers: { memberId: number; name: string; loans: number }[]
+  genres: { genre: string; titles: number; checkouts: number }[]
+  inventory: { status: CopyStatus; count: number }[]
+  holdDemand: { bookId: number; title: string; authors: string; coverUrl: string | null; waiting: number; availableCopies: number }[]
+}
+
+export type ActivityCategory = 'all' | 'circulation' | 'reservations' | 'members' | 'fines' | 'inventory'
 
 export interface Settings {
   libraryName: string
@@ -375,6 +393,9 @@ export interface ActivityEntry {
   action: string
   details: string
   createdAt: string
+  /** What the activity is about, for a link; null on older entries and for things since deleted. */
+  entityType: 'BOOK' | 'MEMBER' | null
+  entityId: number | null
 }
 
 export interface AdminReview {

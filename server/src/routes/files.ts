@@ -109,7 +109,7 @@ export function fileRoutes(app: Hono<AppEnv>) {
         if (!b) throw notFound('Book')
         old = b.cover_key
         await tx.query('update books set cover_key = $2, cover_url = $3, updated_at = $4 where id = $1', [id, key, COVER_PREFIX + key, now()])
-        await record(tx, actor, 'COVER_UPLOADED', `uploaded a cover for ${b.title}`, now())
+        await record(tx, actor, 'COVER_UPLOADED', `uploaded a cover for ${b.title}`, now(), { type: 'BOOK', id })
         return bookDetail(tx, id, actor, await loadSettings(tx), now())
       })
       await dropStored(storage, [old])

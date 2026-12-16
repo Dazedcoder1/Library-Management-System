@@ -66,7 +66,7 @@ function MemberPreview({ member }: { member: User }) {
   )
 }
 
-function CheckoutPanel({ initialBarcode }: { initialBarcode: string }) {
+function CheckoutPanel({ initialBarcode, autoFocus }: { initialBarcode: string; autoFocus?: boolean }) {
   const toast = useToast()
   const qc = useQueryClient()
   const [card, setCard] = useState('')
@@ -120,6 +120,7 @@ function CheckoutPanel({ initialBarcode }: { initialBarcode: string }) {
             <UserRound className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
             <Input
               aria-label="Library card number"
+              autoFocus={autoFocus}
               placeholder="Library card number, e.g. LIB-000123"
               value={card}
               onChange={(e) => setCard(e.target.value.toUpperCase())}
@@ -173,7 +174,7 @@ function CheckoutPanel({ initialBarcode }: { initialBarcode: string }) {
   )
 }
 
-function ReturnPanel() {
+function ReturnPanel({ autoFocus }: { autoFocus?: boolean }) {
   const toast = useToast()
   const money = useMoney()
   const qc = useQueryClient()
@@ -215,6 +216,7 @@ function ReturnPanel() {
             <ScanBarcode className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
             <Input
               aria-label="Barcode to return"
+              autoFocus={autoFocus}
               placeholder="Copy barcode"
               value={barcode}
               onChange={(e) => setBarcode(e.target.value.toUpperCase())}
@@ -281,8 +283,8 @@ export default function CirculationPage() {
     <>
       <PageHeader title="Circulation desk" description="Lend and return books, renew loans and keep an eye on what's overdue." />
       <div className="grid gap-6 lg:grid-cols-2">
-        <CheckoutPanel initialBarcode={params.get('barcode') ?? ''} />
-        <ReturnPanel />
+        <CheckoutPanel initialBarcode={params.get('barcode') ?? ''} autoFocus={params.get('focus') === 'checkout'} />
+        <ReturnPanel autoFocus={params.get('focus') === 'return'} />
       </div>
 
       <Card className="mt-6">

@@ -72,7 +72,7 @@ export function userRoutes(app: Hono<AppEnv>) {
     const { db, now } = deps(c)
     const user = await db.tx(async (t) => {
       const u = await createUser(t, fullName!, email!, phone, password!, role, now())
-      await record(t, actor, 'MEMBER_CREATED', `added ${roleWord(role)} ${u.full_name}`, now())
+      await record(t, actor, 'MEMBER_CREATED', `added ${roleWord(role)} ${u.full_name}`, now(), { type: 'MEMBER', id: u.id })
       return u
     })
     return c.json(await userById(db, user.id, now()), 201)
@@ -106,7 +106,7 @@ export function userRoutes(app: Hono<AppEnv>) {
       if (status !== u.status) {
         if (u.id === actor.id) throw conflict("You can't suspend your own account.")
         await record(t, actor, status === 'SUSPENDED' ? 'MEMBER_SUSPENDED' : 'MEMBER_REACTIVATED',
-          `${status === 'SUSPENDED' ? 'suspended ' : 'reactivated '}${fullName!.trim()}`, now())
+          `${status === 'SUSPENDED' ? 'suspended ' : 'reactivated '}${fullName!.trim()}`, now(), { type: 'MEMBER', id })
       }
       await t.query('update users set role = $2, status = $3, full_name = $4, phone = $5 where id = $1',
         [id, newRole, status, fullName!.trim(), blankToNull(phone)])

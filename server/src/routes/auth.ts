@@ -26,7 +26,7 @@ export function authRoutes(app: Hono<AppEnv>) {
         throw forbidden('New sign-ups are closed. Ask the library for an account.')
       }
       const u = await createUser(t, fullName!, email!, phone, password!, 'MEMBER', now())
-      await record(t, u, 'REGISTERED', 'joined the library', now())
+      await record(t, u, 'REGISTERED', 'joined the library', now(), { type: 'MEMBER', id: u.id })
       return u
     })
     return c.json(await authResponse(db, user, secret, config.jwtTtlHours, now()), 201)

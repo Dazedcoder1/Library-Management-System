@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Copy as CopyIcon, KeyRound, Search, UserPlus } from 'lucide-react'
 import { usersApi } from '../api/endpoints'
@@ -138,7 +138,8 @@ function CreateMemberModal({ open, onClose }: { open: boolean; onClose: () => vo
 
 export default function MembersPage() {
   const money = useMoney()
-  const [q, setQ] = useState('')
+  const [params] = useSearchParams()
+  const [q, setQ] = useState(() => params.get('q') ?? '')
   const [role, setRole] = useState<Role | ''>('')
   const [status, setStatus] = useState<UserStatus | ''>('')
   const [page, setPage] = useState(0)
@@ -168,7 +169,7 @@ export default function MembersPage() {
         <div className="flex flex-col gap-3 border-b border-slate-100 px-5 py-4 md:flex-row md:items-center dark:border-slate-800">
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
-            <Input type="search" aria-label="Search members" placeholder="Name, email or card number" value={q} onChange={(e) => setQ(e.target.value)} className="pl-9" />
+            <Input type="search" aria-label="Search members" autoFocus={params.get('focus') === 'search'} placeholder="Name, email or card number" value={q} onChange={(e) => setQ(e.target.value)} className="pl-9" />
           </div>
           <div className="flex gap-2">
             <Select aria-label="Role" value={role} onChange={(e) => setRole(e.target.value as Role | '')} className="w-36">

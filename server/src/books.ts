@@ -120,7 +120,7 @@ export async function createBook(db: Db, b: BookInput, actor: User | null, s: Se
     [col.isbn, col.title, col.subtitle, col.authors, col.publisher, col.published_year, col.genre, col.language, col.pages,
       col.description, col.cover_url, col.read_url, col.tags, now, col.price, col.buy_url])
   await addCopies(db, r!.id, b.copies ?? 1, b.shelfLocation, s, now)
-  if (actor) await record(db, actor, 'BOOK_ADDED', `added ${col.title} to the catalogue`, now)
+  if (actor) await record(db, actor, 'BOOK_ADDED', `added ${col.title} to the catalogue`, now, { type: 'BOOK', id: r!.id })
   return r!.id
 }
 
