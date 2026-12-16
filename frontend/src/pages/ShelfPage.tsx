@@ -1,127 +1,15 @@
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { BookCheck, BookOpenText, Flame, Heart, Target, Trash2 } from 'lucide-react'
-import { readingApi } from '../api/endpoints'
-import type { Reading } from '../api/types'
+import { BookCheck, BookOpenText, Flame, Heart, Highlighter, Trash2 } from 'lucide-react'
+import { highlightsApi, readingApi } from '../api/endpoints'
+import type { Highlight, Reading } from '../api/types'
 import { useToast } from '../hooks/toast'
 import { formatDate, formatRelative } from '../lib/format'
 import { BookCover } from '../components/BookCover'
 import { Reveal } from '../components/Reveal'
-import { Button, Card, EmptyState, Input, PageHeader, Skeleton, Tabs } from '../components/ui'
-
-function GoalRing({ done, goal }: { done: number; goal: number | null }) {
-  const pct = goal ? Math.min(1, done / goal) : 0
-  const r = 52
-  const c = 2 * Math.PI * r
-  return (
-    <svg viewBox="0 0 120 120" className="size-32 -rotate-90" aria-hidden>
-      <circle cx="60" cy="60" r={r} className="fill-none stroke-slate-200 dark:stroke-slate-800" strokeWidth="10" />
-      <circle
-        cx="60"
-        cy="60"
-        r={r}
-        className="fill-none stroke-indigo-500 transition-[stroke-dashoffset] duration-1000 ease-out"
-        strokeWidth="10"
-        strokeLinecap="round"
-        strokeDasharray={c}
-        strokeDashoffset={c * (1 - pct)}
-      />
-    </svg>
-  )
-}
-
-function GoalCard() {
-  const toast = useToast()
-  const qc = useQueryClient()
-  const stats = useQuery({ queryKey: ['my-stats'], queryFn: readingApi.stats })
-  const [editing, setEditing] = useState(false)
-  const [value, setValue] = useState('')
-  const [busy, setBusy] = useState(false)
-  const s = stats.data
-  const year = new Date().getFullYear()
-
-  const save = async (e: FormEvent) => {
-    e.preventDefault()
-    const n = Number(value)
-    if (!Number.isInteger(n) || n < 1 || n > 1000) {
-      toast.error('Pick a number from 1 to 1000')
-      return
-    }
-    setBusy(true)
-    try {
-      qc.setQueryData(['my-stats'], await readingApi.setGoal(n))
-      setEditing(false)
-      toast.success(`Goal set: ${n} books in ${year}`)
-    } catch (err) {
-      toast.error(err)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  if (!s) return <Skeleton className="h-44" />
-  const left = s.readingGoal ? Math.max(0, s.readingGoal - s.finishedThisYear) : 0
-
-  return (
-    <Card className="animate-fade-up overflow-hidden">
-      <div className="flex flex-col items-center gap-6 p-6 sm:flex-row">
-        <div className="relative">
-          <GoalRing done={s.finishedThisYear} goal={s.readingGoal} />
-          <div className="absolute inset-0 flex flex-col items-center justify-center">
-            <span className="text-2xl font-semibold tabular-nums text-slate-900 dark:text-white">{s.finishedThisYear}</span>
-            <span className="text-[11px] text-slate-500">{s.readingGoal ? `of ${s.readingGoal}` : 'this year'}</span>
-          </div>
-        </div>
-        <div className="min-w-0 flex-1 text-center sm:text-left">
-          <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-indigo-600 dark:text-indigo-300">
-            <Target className="size-3.5" /> {year} reading goal
-          </p>
-          {editing ? (
-            <form onSubmit={save} className="mt-3 flex max-w-xs gap-2">
-              <Input
-                type="number"
-                min={1}
-                max={1000}
-                autoFocus
-                value={value}
-                onChange={(e) => setValue(e.target.value)}
-                aria-label="Books to finish this year"
-              />
-              <Button type="submit" loading={busy}>
-                Save
-              </Button>
-            </form>
-          ) : (
-            <>
-              <p className="mt-2 text-lg font-semibold text-slate-900 dark:text-white">
-                {s.readingGoal
-                  ? left === 0
-                    ? 'You reached your goal. Well done!'
-                    : `${left} more ${left === 1 ? 'book' : 'books'} to reach your goal`
-                  : 'Set a goal for the year'}
-              </p>
-              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-                {s.finishedTotal} finished in all · {s.inProgress} in progress · {s.saved} saved
-              </p>
-              <Button
-                size="sm"
-                variant="outline"
-                className="mt-3"
-                onClick={() => {
-                  setValue(String(s.readingGoal ?? 12))
-                  setEditing(true)
-                }}
-              >
-                {s.readingGoal ? 'Change goal' : 'Set a goal'}
-              </Button>
-            </>
-          )}
-        </div>
-      </div>
-    </Card>
-  )
-}
+import { Button, Card, EmptyState, PageHeader, Skeleton, Tabs } from '../components/ui'
+import { GoalCard } from '../components/GoalCard'
 
 function ReadingRow({ r, onRemove }: { r: Reading; onRemove: () => void }) {
   return (
@@ -162,7 +50,38 @@ function ReadingRow({ r, onRemove }: { r: Reading; onRemove: () => void }) {
   )
 }
 
-type Tab = 'reading' | 'finished' | 'saved'
+/** Every passage the member marked, newest first, grouped by book, each opening the reader at its place. */
+function HighlightsList({ items }: { items: Highlight[] }) {
+  const books = new Map<number, Highlight[]>()
+  for (const h of items) books.set(h.bookId, [...(books.get(h.bookId) ?? []), h])
+  return (
+    <div className="divide-y divide-slate-100 dark:divide-slate-800">
+      {[...books.values()].map((list) => (
+        <section key={list[0].bookId} className="p-5">
+          <Link to={`/books/${list[0].bookId}`} className="text-sm font-semibold text-slate-900 hover:underline dark:text-white">
+            {list[0].title}
+          </Link>
+          <p className="text-xs text-slate-500">{list[0].authors}</p>
+          <ul className="mt-3 space-y-3">
+            {list.map((h) => (
+              <li key={h.id}>
+                <Link
+                  to={`/books/${h.bookId}/read?at=${h.startBlock}`}
+                  className={`hl hl-${h.color} block rounded-md px-3 py-2 font-serif text-[15px] leading-relaxed text-slate-800 transition hover:brightness-95 dark:text-slate-100`}
+                >
+                  “{h.quote}”
+                </Link>
+                {h.note && <p className="mt-1 pl-3 text-sm text-slate-600 dark:text-slate-400">{h.note}</p>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  )
+}
+
+type Tab = 'reading' | 'finished' | 'saved' | 'highlights'
 
 export default function ShelfPage() {
   const toast = useToast()
@@ -170,6 +89,7 @@ export default function ShelfPage() {
   const [tab, setTab] = useState<Tab>('reading')
   const reading = useQuery({ queryKey: ['my-reading'], queryFn: readingApi.mine })
   const favorites = useQuery({ queryKey: ['my-favorites'], queryFn: readingApi.favorites })
+  const marks = useQuery({ queryKey: ['highlights', 'all'], queryFn: () => highlightsApi.all(), enabled: tab === 'highlights' })
   const rows = reading.data ?? []
   const inProgress = rows.filter((r) => !r.finishedAt)
   const finished = rows.filter((r) => r.finishedAt)
@@ -209,11 +129,24 @@ export default function ShelfPage() {
             { value: 'reading', label: 'Reading', count: inProgress.length },
             { value: 'finished', label: 'Finished', count: finished.length },
             { value: 'saved', label: 'Saved', count: favorites.data?.length ?? 0 },
+            { value: 'highlights', label: 'Highlights', count: marks.data?.length },
           ]}
         />
       </div>
       <Card className="mt-4">
-        {tab === 'saved' ? (
+        {tab === 'highlights' ? (
+          marks.isLoading ? (
+            <Skeleton className="m-4 h-40" />
+          ) : marks.data?.length ? (
+            <HighlightsList items={marks.data} />
+          ) : (
+            <EmptyState
+              icon={<Highlighter className="size-5" />}
+              title="No highlights yet"
+              description="Select any words while reading to highlight them or add a note."
+            />
+          )
+        ) : tab === 'saved' ? (
           favorites.isLoading ? (
             <Skeleton className="m-4 h-40" />
           ) : favorites.data?.length ? (

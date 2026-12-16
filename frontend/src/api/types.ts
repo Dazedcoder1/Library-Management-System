@@ -313,6 +313,51 @@ export interface ReadingStats {
   finishedTotal: number
   inProgress: number
   saved: number
+  /** Days in a row with some reading, counting today or yesterday. */
+  streakDays: number
+  bestStreak: number
+  /** Days with reading in the last five weeks, as YYYY-MM-DD. */
+  recentDays: string[]
+  genresFinished: number
+}
+
+export type HighlightColor = 'yellow' | 'green' | 'blue' | 'pink'
+
+/** A marked passage. Places are a block (its offset in the book) and a character in that block's shown text. */
+export interface Highlight {
+  id: number
+  bookId: number
+  title: string
+  authors: string
+  startBlock: number
+  startChar: number
+  endBlock: number
+  endChar: number
+  quote: string
+  note: string | null
+  color: HighlightColor
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ChallengeLeader {
+  name: string
+  finished: number
+  you: boolean
+}
+
+export interface Challenge {
+  id: number
+  title: string
+  description: string | null
+  goal: number
+  startsOn: string
+  endsOn: string
+  status: 'UPCOMING' | 'ACTIVE' | 'ENDED'
+  members: number
+  joined: boolean
+  finished: number
+  leaders: ChallengeLeader[]
 }
 
 export interface AdminOverview {
@@ -365,4 +410,22 @@ export interface ImportResult {
   imported: number
   skipped: number
   errors: string[]
+}
+
+export interface LibrarianStatus {
+  enabled: boolean
+  /** Questions each member can ask a day, when the library pays for AI answers. */
+  dailyLimit: number | null
+  /** The demo site matches words instead of asking an AI. */
+  keywordsOnly?: boolean
+}
+
+export interface LibrarianMessage {
+  role: 'user' | 'assistant'
+  text: string
+}
+
+export interface LibrarianAnswer {
+  reply: string
+  books: BookSummary[]
 }

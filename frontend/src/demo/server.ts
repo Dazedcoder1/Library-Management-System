@@ -28,12 +28,15 @@ interface ActivityE { id: number; actorId: number | null; actorName: string; act
 interface Settings { libraryName: string; currency: string; loanDays: number; renewalDays: number; maxRenewals: number; maxActiveLoans: number; finePerDay: number; maxFinePerLoan: number; lostItemFee: number; holdPickupDays: number; fineBlockThreshold: number; announcement?: string | null; allowRegistration?: boolean; readerEnabled?: boolean }
 interface ProgressE { id: number; userId: number; bookId: number; position: number; percent: number; startedAt: number; updatedAt: number; finishedAt: number | null }
 interface FavoriteE { userId: number; bookId: number; createdAt: number }
+interface HighlightE { id: number; userId: number; bookId: number; startBlock: number; startChar: number; endBlock: number; endChar: number; quote: string; note: string | null; color: string; createdAt: number; updatedAt: number }
+interface ChallengeE { id: number; title: string; description: string | null; goal: number; startsOn: string; endsOn: string; createdAt: number; members: { userId: number; joinedAt: number }[] }
 
 interface State {
   users: UserE[]; books: BookE[]; copies: CopyE[]; loans: LoanE[]; holds: HoldE[]; fines: FineE[]
   reviews: ReviewE[]; notifications: NotificationE[]; activities: ActivityE[]; settings: Settings
   passwords: Record<string, string>
   progress: ProgressE[]; favorites: FavoriteE[]
+  highlights: HighlightE[]; readingDays: Record<number, string[]>; challenges: ChallengeE[]
 }
 
 const DEMO_PASSWORDS: Record<string, string> = {
@@ -103,6 +106,9 @@ function freshState(now = Date.now()): State {
     settings: { announcement: null, allowRegistration: true, readerEnabled: true, ...(seed.settings as Settings) },
     passwords,
     ...sampleReading(users, books, now),
+    highlights: [],
+    readingDays: {},
+    challenges: [sampleChallenge()],
   }
 }
 
@@ -195,7 +201,27 @@ function db(): State {
   }
   state.progress ??= []
   state.favorites ??= []
+  state.highlights ??= []
+  state.readingDays ??= {}
+  state.challenges ??= [sampleChallenge()]
   return state
+}
+
+/** A reading challenge running this month, so the demo shows how challenges look. */
+function sampleChallenge(): ChallengeE {
+  const today = dayKey(Date.now())
+  const [y, m] = today.split('-').map(Number)
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate()
+  return {
+    id: 1,
+    title: 'Winter reading challenge',
+    description: 'Read 3 books before the month ends. Any book counts, free or borrowed.',
+    goal: 3,
+    startsOn: `${today.slice(0, 7)}-01`,
+    endsOn: `${today.slice(0, 7)}-${String(last).padStart(2, '0')}`,
+    createdAt: Date.now(),
+    members: [],
+  }
 }
 
 function save() {
@@ -1517,6 +1543,8 @@ on('PUT', '/me/reading/:id', (ctx, id) => {
   p.position = position
   p.percent = Math.round(percent * 100) / 100
   p.updatedAt = now
+  const days = (s.readingDays[v.id] ??= [])
+  if (!days.includes(dayKey(now))) days.push(dayKey(now))
   if (percent >= 98 && !p.finishedAt) {
     p.finishedAt = now
     record(v, 'BOOK_FINISHED', `finished reading ${b.title}`)
@@ -1543,7 +1571,150 @@ function stats(v: UserE) {
     finishedTotal: mine.filter((p) => p.finishedAt).length,
     inProgress: mine.filter((p) => !p.finishedAt).length,
     saved: db().favorites.filter((f) => f.userId === v.id).length,
+    ...streaks(db().readingDays[v.id] ?? [], dayKey(Date.now())),
+    genresFinished: new Set(mine.filter((p) => p.finishedAt).map((p) => bookById(p.bookId)?.genre).filter(Boolean)).size,
   }
+}
+
+const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10)
+
+/** Days in a row with reading (today or up to yesterday), the longest run, and the last five weeks. */
+function streaks(days: string[], today: string) {
+  const set = new Set(days)
+  let current = 0
+  for (let d = set.has(today) ? today : addDays(today, -1); set.has(d); d = addDays(d, -1)) current++
+  let best = 0
+  let run = 0
+  let prev: string | null = null
+  for (const d of [...days].sort()) {
+    run = prev && addDays(prev, 1) === d ? run + 1 : 1
+    best = Math.max(best, run)
+    prev = d
+  }
+  const since = addDays(today, -34)
+  return { streakDays: current, bestStreak: Math.max(best, current), recentDays: days.filter((d) => d >= since).sort() }
+}
+
+// highlights and notes
+const COLORS = ['yellow', 'green', 'blue', 'pink']
+function highlightDto(h: HighlightE) {
+  const b = bookById(h.bookId)
+  const { userId: _u, ...rest } = h
+  return { ...rest, title: b?.title ?? '', authors: b?.authors ?? '', createdAt: iso(h.createdAt), updatedAt: iso(h.updatedAt) }
+}
+on('GET', '/me/highlights', (ctx) => {
+  const v = requireViewer(ctx)
+  const book = Number(ctx.q.get('bookId'))
+  const mine = db().highlights.filter((h) => h.userId === v.id)
+  if (book) return mine.filter((h) => h.bookId === book).sort((a, b) => a.startBlock - b.startBlock || a.startChar - b.startChar || a.id - b.id).map(highlightDto)
+  return mine.sort((a, b) => b.createdAt - a.createdAt).slice(0, 500).map(highlightDto)
+})
+on('POST', '/me/highlights', (ctx) => {
+  const v = requireViewer(ctx)
+  const b = requireBook(Number(ctx.body.bookId))
+  const n = (k: string) => Number(ctx.body[k])
+  const quote = typeof ctx.body.quote === 'string' ? ctx.body.quote.trim() : ''
+  const color = typeof ctx.body.color === 'string' ? ctx.body.color : 'yellow'
+  const errors: Record<string, string> = {}
+  for (const k of ['startBlock', 'startChar', 'endBlock', 'endChar']) if (!Number.isInteger(n(k)) || n(k) < 0) errors[k] = 'must be zero or more'
+  if (!quote) errors.quote = 'Select some text to highlight'
+  if (!COLORS.includes(color)) errors.color = 'Pick yellow, green, blue or pink'
+  invalid(errors)
+  const now = Date.now()
+  const note = blankToNull(ctx.body.note)
+  const h: HighlightE = { id: nextId(db().highlights), userId: v.id, bookId: b.id, startBlock: n('startBlock'), startChar: n('startChar'), endBlock: n('endBlock'), endChar: n('endChar'), quote: quote.slice(0, 5000), note, color, createdAt: now, updatedAt: now }
+  db().highlights.push(h)
+  return created(highlightDto(h))
+})
+on('PATCH', '/me/highlights/:id', (ctx, id) => {
+  const v = requireViewer(ctx)
+  const h = db().highlights.find((x) => x.id === id && x.userId === v.id)
+  if (!h) throw notFound('Highlight')
+  if ('note' in ctx.body) h.note = blankToNull(ctx.body.note)
+  if (typeof ctx.body.color === 'string') {
+    invalid(COLORS.includes(ctx.body.color) ? {} : { color: 'Pick yellow, green, blue or pink' })
+    h.color = ctx.body.color
+  }
+  h.updatedAt = Date.now()
+  return highlightDto(h)
+})
+on('DELETE', '/me/highlights/:id', (ctx, id) => {
+  const v = requireViewer(ctx)
+  db().highlights = db().highlights.filter((x) => !(x.id === id && x.userId === v.id))
+  return NO_CONTENT
+})
+
+// reading challenges
+function shortName(full: string) {
+  const parts = full.trim().split(/\s+/)
+  return parts.length > 1 ? `${parts[0]} ${parts[parts.length - 1][0]}.` : parts[0]
+}
+function challengeDto(c: ChallengeE, v: UserE) {
+  const today = dayKey(Date.now())
+  const counts = c.members
+    .map((m) => ({
+      userId: m.userId,
+      name: shortName(userById(m.userId)?.fullName ?? 'Reader'),
+      n: db().progress.filter((p) => p.userId === m.userId && p.finishedAt && dayKey(p.finishedAt) >= c.startsOn && dayKey(p.finishedAt) <= c.endsOn).length,
+    }))
+    .sort((a, b) => b.n - a.n || a.userId - b.userId)
+  const mine = counts.find((r) => r.userId === v.id)
+  return {
+    id: c.id,
+    title: c.title,
+    description: c.description,
+    goal: c.goal,
+    startsOn: c.startsOn,
+    endsOn: c.endsOn,
+    status: today < c.startsOn ? 'UPCOMING' : today > c.endsOn ? 'ENDED' : 'ACTIVE',
+    members: counts.length,
+    joined: !!mine,
+    finished: mine?.n ?? 0,
+    leaders: counts.slice(0, 10).map((r) => ({ name: r.name, finished: r.n, you: r.userId === v.id })),
+  }
+}
+on('GET', '/challenges', (ctx) => {
+  const v = requireViewer(ctx)
+  const since = addDays(dayKey(Date.now()), -30)
+  const list = isStaff(v) ? [...db().challenges].sort((a, b) => b.endsOn.localeCompare(a.endsOn)) : db().challenges.filter((c) => c.endsOn >= since).sort((a, b) => a.startsOn.localeCompare(b.startsOn))
+  return list.map((c) => challengeDto(c, v))
+})
+on('POST', '/challenges', (ctx) => {
+  const v = requireStaff(ctx)
+  const title = blankToNull(ctx.body.title)
+  const goal = Number(ctx.body.goal)
+  const startsOn = String(ctx.body.startsOn ?? '')
+  const endsOn = String(ctx.body.endsOn ?? '')
+  const date = /^\d{4}-\d{2}-\d{2}$/
+  const errors: Record<string, string> = {}
+  if (!title) errors.title = 'Give the challenge a name'
+  if (!Number.isInteger(goal) || goal < 1 || goal > 500) errors.goal = 'Pick from 1 to 500 books'
+  if (!date.test(startsOn)) errors.startsOn = 'Pick a start date'
+  if (!date.test(endsOn)) errors.endsOn = 'Pick an end date'
+  else if (date.test(startsOn) && endsOn < startsOn) errors.endsOn = 'The end date must be on or after the start date'
+  invalid(errors)
+  const c: ChallengeE = { id: nextId(db().challenges), title: title!.slice(0, 120), description: blankToNull(ctx.body.description)?.slice(0, 1000) ?? null, goal, startsOn, endsOn, createdAt: Date.now(), members: [] }
+  db().challenges.push(c)
+  record(v, 'CHALLENGE_CREATED', `set up the reading challenge "${c.title}"`)
+  return created(challengeDto(c, v))
+})
+on('DELETE', '/challenges/:id', (ctx, id) => {
+  const v = requireStaff(ctx)
+  const c = db().challenges.find((x) => x.id === id)
+  if (!c) throw notFound('Challenge')
+  db().challenges = db().challenges.filter((x) => x.id !== id)
+  record(v, 'CHALLENGE_DELETED', `removed the reading challenge "${c.title}"`)
+  return NO_CONTENT
+})
+for (const join of [true, false]) {
+  on(join ? 'PUT' : 'DELETE', '/challenges/:id/join', (ctx, id) => {
+    const v = requireViewer(ctx)
+    const c = db().challenges.find((x) => x.id === id)
+    if (!c) throw notFound('Challenge')
+    c.members = c.members.filter((m) => m.userId !== v.id)
+    if (join) c.members.push({ userId: v.id, joinedAt: Date.now() })
+    return challengeDto(c, v)
+  })
 }
 on('GET', '/me/stats', (ctx) => stats(requireViewer(ctx)))
 on('PUT', '/me/goal', (ctx) => {
@@ -1693,6 +1864,46 @@ on('POST', '/admin/gutenberg', (ctx) => {
   throw badRequest('Adding books from Project Gutenberg needs the full app with its server. The demo runs only in your browser.')
 })
 
+
+// ---------------------------------------------------------------- librarian (demo)
+
+const STOP_WORDS = new Set(
+  ('the and for with that this from about like want book books read reading something some any can you please recommend ' +
+    'suggest give find good great short long story stories novel novels me my what which who are was were have has had').split(' '),
+)
+
+/**
+ * The demo site has no AI. Its "librarian" matches the question's words against the catalogue and says so,
+ * so visitors can try the screen without anyone's AI account.
+ */
+on('GET', '/librarian', () => ({ enabled: true, dailyLimit: null, keywordsOnly: true }))
+on('POST', '/librarian', (ctx) => {
+  requireViewer(ctx)
+  const body = ctx.body as { messages?: { role: string; text: string }[] }
+  const question = [...(body.messages ?? [])].reverse().find((m) => m.role === 'user')?.text?.trim() ?? ''
+  if (!question) throw badRequest('Ask a question first.')
+  const words = question
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((w) => w.length > 2 && !STOP_WORDS.has(w))
+  const scored = db()
+    .books.map((b) => {
+      let score = 0
+      for (const w of words) {
+        if (lower(b.title).includes(w)) score += 3
+        if (lower(b.authors).includes(w)) score += 3
+        if (lower(b.genre).includes(w) || lower(b.tags).includes(w) || lower(b.subtitle).includes(w)) score += 1
+      }
+      return { b, score }
+    })
+    .filter((x) => x.score > 0)
+    .sort((x, y) => y.score - x.score || y.b.loanCount - x.b.loanCount || y.b.ratingAvg - x.b.ratingAvg)
+    .slice(0, 6)
+  const reply = scored.length
+    ? `These books in the catalogue match the words in your question (${words.slice(0, 5).join(', ')}).`
+    : "Nothing in the catalogue matches those words. Try naming an author, a genre or a subject, like 'Dickens', 'mystery' or 'ships'."
+  return { reply, books: scored.map((x) => bookSummary(x.b)) }
+})
 
 // ---------------------------------------------------------------- entry point
 

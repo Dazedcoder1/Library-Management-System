@@ -49,7 +49,7 @@ export function BookTile({
         <BookCover title={book.title} authors={book.authors} coverUrl={book.coverUrl} />
         <PriceBadge book={book} className="absolute right-1.5 top-1.5" />
       </div>
-      <p className="mt-2.5 line-clamp-2 text-sm font-semibold leading-snug text-slate-900 group-hover:text-indigo-600 dark:text-slate-100 dark:group-hover:text-indigo-300">
+      <p translate="no" className="mt-2.5 line-clamp-2 text-sm font-semibold leading-snug text-slate-900 group-hover:text-indigo-600 dark:text-slate-100 dark:group-hover:text-indigo-300">
         {book.title}
       </p>
       <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">{book.authors}</p>

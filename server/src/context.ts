@@ -12,6 +12,11 @@ export interface Config {
   seedFreeBooks: boolean
   /** The key that signs login tokens. When unset, the server makes one and keeps it in the database. */
   jwtSecret?: string
+  /**
+   * The AI librarian, switched on only when the library's own Anthropic API key is set (ANTHROPIC_API_KEY).
+   * Each question is billed to that key, so members get a few questions a day.
+   */
+  librarian?: { model: string; dailyLimit: number }
 }
 
 export interface Deps {
@@ -52,5 +57,8 @@ export function configFromEnv(env: NodeJS.ProcessEnv): Config {
     corsOrigins: origins.split(',').map((s) => s.trim().replace(/\/+$/, '')).filter(Boolean),
     seedFreeBooks: env.APP_SEED_FREE_BOOKS !== 'false',
     jwtSecret: env.JWT_SECRET || env.APP_JWT_SECRET || undefined,
+    librarian: env.ANTHROPIC_API_KEY
+      ? { model: env.LIBRARIAN_MODEL || 'claude-opus-5-5', dailyLimit: Math.max(1, Number(env.LIBRARIAN_DAILY_LIMIT) || 20) }
+      : undefined,
   }
 }

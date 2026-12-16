@@ -1,14 +1,19 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlignJustify, AlignLeft, ArrowLeft, ChevronLeft, ChevronRight, List, Minus, Plus, Type, X } from 'lucide-react'
-import { readingApi } from '../api/endpoints'
+import { AlignJustify, AlignLeft, ArrowLeft, ChevronLeft, ChevronRight, Headphones, Highlighter, List, Minus, Pause, Play, Plus, Type, X } from 'lucide-react'
+import { highlightsApi, readingApi } from '../api/endpoints'
+import type { Highlight, HighlightColor } from '../api/types'
 import { errorMessage } from '../api/client'
 import { useAuth } from '../hooks/auth'
 import { cn } from '../lib/cn'
 import { chapterLabel, parseBook, sectionAt, sectionHtml, sections as toSections, type Section } from '../lib/book'
 import { FONTS, fontById } from '../lib/readerFonts'
+import { RATES, speechChunks, spokenText, voicesFor } from '../lib/speech'
 import { Button, Spinner } from '../components/ui'
+import { HighlightSheet, NotesList, SelectionBar } from '../components/ReaderNotes'
+import { useToast } from '../hooks/toast'
+import { anchorFromSelection, notesText, paintHighlights, quotePicture, shareOrDownload, type Anchor } from '../lib/highlights'
 
 type ReaderTheme = 'white' | 'paper' | 'sepia' | 'dusk' | 'night'
 type Spacing = 'tight' | 'normal' | 'loose'
@@ -20,13 +25,16 @@ interface Prefs {
   spacing: Spacing
   margins: Margins
   justify: boolean
+  /** Listen mode: speaking speed and the chosen voice (empty for the browser's default). */
+  rate: number
+  voice: string
 }
 
 const PREFS_KEY = 'shelfwise.reader'
 const SIZES = [14, 15, 16, 17, 18, 19, 20, 22, 24, 26, 28, 30]
 const LEADING: Record<Spacing, number> = { tight: 1.42, normal: 1.58, loose: 1.78 }
 const MARGIN: Record<Margins, number> = { narrow: 0.6, normal: 1, wide: 1.5 }
-const DEFAULTS: Prefs = { size: 18, theme: 'paper', font: 'literata', spacing: 'normal', margins: 'normal', justify: true }
+const DEFAULTS: Prefs = { size: 18, theme: 'paper', font: 'literata', spacing: 'normal', margins: 'normal', justify: true, rate: 1, voice: '' }
 
 interface Theme {
   label: string
@@ -58,6 +66,8 @@ function loadPrefs(): Prefs {
       spacing: (p.spacing as Spacing) in LEADING ? (p.spacing as Spacing) : DEFAULTS.spacing,
       margins: (p.margins as Margins) in MARGIN ? (p.margins as Margins) : DEFAULTS.margins,
       justify: typeof p.justify === 'boolean' ? p.justify : DEFAULTS.justify,
+      rate: RATES.includes(p.rate as number) ? (p.rate as number) : DEFAULTS.rate,
+      voice: typeof p.voice === 'string' ? p.voice : DEFAULTS.voice,
     }
   } catch {
     return DEFAULTS
@@ -122,6 +132,20 @@ function blockPages(el: HTMLElement, geo: Geo): { offset: number; page: number }
   return out
 }
 
+/** The browser's speech voices, which some browsers load a moment after the page. */
+function useVoices(on: boolean): SpeechSynthesisVoice[] {
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([])
+  useEffect(() => {
+    if (!on) return
+    const synth = window.speechSynthesis
+    const load = () => setVoices(synth.getVoices())
+    load()
+    synth.addEventListener?.('voiceschanged', load)
+    return () => synth.removeEventListener?.('voiceschanged', load)
+  }, [on])
+  return voices
+}
+
 function endHtml(sourceUrl: string, signedIn: boolean) {
   const href = /^https:\/\/[^\s"<>]+$/.test(sourceUrl) ? sourceUrl : ''
   return (
@@ -138,13 +162,15 @@ export default function ReaderPage() {
   const { user } = useAuth()
   const qc = useQueryClient()
   const [prefs, setPrefs] = useState<Prefs>(loadPrefs)
-  const [panel, setPanel] = useState<'chapters' | 'type' | null>(null)
+  const [panel, setPanel] = useState<'chapters' | 'type' | 'notes' | null>(null)
   const [chrome, setChrome] = useState(true)
   const [size, setSize] = useState(() => (typeof window === 'undefined' ? { w: 1024, h: 768 } : { w: window.innerWidth, h: window.innerHeight }))
   const [fontEpoch, setFontEpoch] = useState(0)
 
   const text = useQuery({ queryKey: ['book-text', bookId], queryFn: () => readingApi.text(bookId), staleTime: Infinity, retry: false })
   const mine = useQuery({ queryKey: ['my-reading'], queryFn: readingApi.mine, enabled: !!user })
+  const marks = useQuery({ queryKey: ['highlights', bookId], queryFn: () => highlightsApi.forBook(bookId), enabled: !!user })
+  const toast = useToast()
 
   useEffect(() => localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)), [prefs])
 
@@ -181,6 +207,7 @@ export default function ReaderPage() {
   const [sec, setSec] = useState(0)
   const [view, setView] = useState(0)
   const [restored, setRestored] = useState(false)
+  const [params] = useSearchParams()
   const [animate, setAnimate] = useState(false)
   /** The first block on screen, so the place survives a new font, size or screen. */
   const offset = useRef(0)
@@ -196,13 +223,15 @@ export default function ReaderPage() {
   useEffect(() => {
     if (restored || !sections.length || (user && mine.isLoading)) return
     const saved = mine.data?.find((r) => r.bookId === bookId)
-    const at = saved && !saved.finishedAt ? saved.position : 0
+    // A link from a highlight (?at=) opens at that passage; otherwise where the reader left off.
+    const linked = Number(params.get('at'))
+    const at = Number.isInteger(linked) && linked > 0 ? linked : saved && !saved.finishedAt ? saved.position : 0
     offset.current = at
     pending.current = { offset: at }
     setSec(sectionAt(sections, at))
     setView(0)
     setRestored(true)
-  }, [restored, sections, user, mine.isLoading, mine.data, bookId])
+  }, [restored, sections, user, mine.isLoading, mine.data, bookId, params])
 
   // Measures the section on screen, then settles which page of it to show.
   useLayoutEffect(() => {
@@ -309,7 +338,11 @@ export default function ReaderPage() {
     return () => clearTimeout(timer)
   }, [sec, view, user, restored, sections.length, bookId, qc, atEnd, firstPage, total, geo.perView])
 
+  /** Set when the reader turns the page themselves, so listen mode carries on from the new page. */
+  const userMoved = useRef(false)
+
   const next = useCallback(() => {
+    userMoved.current = true
     if (view < viewsIn(sec) - 1) {
       setAnimate(true)
       setView(view + 1)
@@ -322,6 +355,7 @@ export default function ReaderPage() {
   }, [view, sec, sections.length, viewsIn, geo.desk])
 
   const prev = useCallback(() => {
+    userMoved.current = true
     if (view > 0) {
       setAnimate(true)
       setView(view - 1)
@@ -335,6 +369,7 @@ export default function ReaderPage() {
   }, [view, sec, geo.desk])
 
   const goOffset = (at: number) => {
+    userMoved.current = true
     setAnimate(false)
     offset.current = at
     pending.current = { offset: at }
@@ -343,6 +378,7 @@ export default function ReaderPage() {
   }
 
   const goPage = (page: number) => {
+    userMoved.current = true
     let s = 0
     while (s < pagesIn.length - 1 && pagesBefore[s + 1] <= page) s++
     setAnimate(false)
@@ -350,9 +386,273 @@ export default function ReaderPage() {
     setView(Math.min(viewsIn(s) - 1, Math.floor((page - pagesBefore[s]) / geo.perView)))
   }
 
+
+  // Listen mode: the book read aloud a block at a time, with the pages turning to follow the voice.
+  const canListen = typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined'
+  const [listening, setListening] = useState(false)
+  const [paused, setPaused] = useState(false)
+  const [speakIdx, setSpeakIdx] = useState<number | null>(null)
+  const [spokenFrac, setSpokenFrac] = useState(0)
+  const chunkNow = useRef(0)
+  const lastIdx = useRef<number | null>(null)
+  const utterance = useRef<SpeechSynthesisUtterance | null>(null)
+  const allVoices = useVoices(canListen)
+  const voices = useMemo(() => voicesFor(allVoices, 'en'), [allVoices])
+  const allBlocks = useMemo(() => sections.flatMap((s) => s.blocks), [sections])
+  /** Where each section's blocks start in the list of all blocks, and the section of each block. */
+  const { sectionStart, blockSection } = useMemo(() => {
+    const start: number[] = []
+    const of: number[] = []
+    sections.forEach((s, i) => {
+      start.push(of.length)
+      for (let k = 0; k < s.blocks.length; k++) of.push(i)
+    })
+    return { sectionStart: start, blockSection: of }
+  }, [sections])
+
+  /** The first block on the page in view. */
+  const firstOnView = useCallback(() => {
+    const from = sectionStart[sec] ?? 0
+    const blocks = sections[sec]?.blocks ?? []
+    const k = blocks.findIndex((b) => b.offset >= offset.current)
+    return from + Math.max(0, k)
+  }, [sectionStart, sections, sec])
+
+  const stopListening = useCallback(() => {
+    setListening(false)
+    setPaused(false)
+    setSpeakIdx(null)
+    lastIdx.current = null
+    if (canListen) window.speechSynthesis.cancel()
+  }, [canListen])
+
+  const startListening = () => {
+    userMoved.current = false
+    chunkNow.current = 0
+    lastIdx.current = null
+    setSpokenFrac(0)
+    setSpeakIdx(firstOnView())
+    setPaused(false)
+    setListening(true)
+  }
+
+  // Speaks the current block, sentence by sentence, then moves on to the next one.
+  useEffect(() => {
+    if (!listening || paused || speakIdx === null) return
+    const block = allBlocks[speakIdx]
+    if (!block) {
+      stopListening()
+      return
+    }
+    const synth = window.speechSynthesis
+    const parts = speechChunks(spokenText(block))
+    const total = parts.reduce((n, p) => n + p.length, 0) || 1
+    // Picking up the same block again (after a pause or a new speed) starts from the sentence it was on.
+    let k = lastIdx.current === speakIdx ? Math.min(chunkNow.current, Math.max(0, parts.length - 1)) : 0
+    lastIdx.current = speakIdx
+    let live = true
+    const advance = () => {
+      if (!live) return
+      chunkNow.current = 0
+      setSpokenFrac(0)
+      if (speakIdx + 1 < allBlocks.length) setSpeakIdx(speakIdx + 1)
+      else stopListening()
+    }
+    if (!parts.length) {
+      const timer = window.setTimeout(advance, 200)
+      return () => {
+        live = false
+        window.clearTimeout(timer)
+      }
+    }
+    const voice = voices.find((v) => v.voiceURI === prefs.voice)
+    const say = () => {
+      chunkNow.current = k
+      setSpokenFrac(parts.slice(0, k).reduce((n, p) => n + p.length, 0) / total)
+      const u = new SpeechSynthesisUtterance(parts[k])
+      u.lang = voice?.lang ?? 'en'
+      if (voice) u.voice = voice
+      u.rate = prefs.rate
+      u.onend = () => {
+        if (!live) return
+        k++
+        if (k < parts.length) say()
+        else advance()
+      }
+      u.onerror = (e) => {
+        if (!live || e.error === 'interrupted' || e.error === 'canceled') return
+        stopListening()
+      }
+      utterance.current = u
+      synth.speak(u)
+    }
+    synth.cancel()
+    say()
+    return () => {
+      live = false
+      synth.cancel()
+    }
+  }, [listening, paused, speakIdx, allBlocks, prefs.rate, prefs.voice, voices, stopListening])
+
+  // Marks the block being read and turns to the page where the voice is.
+  useEffect(() => {
+    const el = pageRef.current
+    if (!el) return
+    el.querySelectorAll('[data-speaking]').forEach((n) => n.removeAttribute('data-speaking'))
+    if (!listening || speakIdx === null) return
+    if (userMoved.current) {
+      userMoved.current = false
+      const from = firstOnView()
+      if (from !== speakIdx) {
+        chunkNow.current = 0
+        setSpokenFrac(0)
+        setSpeakIdx(from)
+        return
+      }
+    }
+    const s = blockSection[speakIdx]
+    if (s === undefined) return
+    if (s !== sec) {
+      setAnimate(false)
+      pending.current = { offset: allBlocks[speakIdx].offset }
+      setSec(s)
+      setView(0)
+      return
+    }
+    const node = el.children[speakIdx - sectionStart[s]] as HTMLElement | undefined
+    if (!node) return
+    node.setAttribute('data-speaking', '')
+    // A paragraph can run over several pages: follow it by how much of it has been read.
+    const rects = Array.from(node.getClientRects()).filter((r) => r.height > 0)
+    if (!rects.length) return
+    const box = el.getBoundingClientRect()
+    let left = rects[0].left
+    let target = spokenFrac * rects.reduce((n, r) => n + r.height, 0)
+    for (const r of rects) {
+      left = r.left
+      if (target < r.height) break
+      target -= r.height
+    }
+    const page = Math.max(0, Math.floor((left - box.left + 1) / (geo.colW + geo.gap)))
+    const v = Math.min(viewsIn(sec) - 1, Math.floor(page / geo.perView))
+    if (v !== view) {
+      setAnimate(true)
+      setView(v)
+    }
+  }, [listening, speakIdx, spokenFrac, sec, view, layoutKey, geo, viewsIn, blockSection, sectionStart, allBlocks, firstOnView])
+
+  // Keeps the screen awake while reading aloud, and offers play and pause on the lock screen.
+  useEffect(() => {
+    if (!listening || paused) return
+    let lock: { release: () => Promise<void> } | null = null
+    const nav = navigator as Navigator & { wakeLock?: { request: (t: 'screen') => Promise<{ release: () => Promise<void> }> } }
+    nav.wakeLock
+      ?.request('screen')
+      .then((l) => (lock = l))
+      .catch(() => undefined)
+    return () => {
+      lock?.release().catch(() => undefined)
+    }
+  }, [listening, paused])
+
+  useEffect(() => {
+    if (!listening || !('mediaSession' in navigator) || typeof MediaMetadata === 'undefined' || !text.data) return
+    const ms = navigator.mediaSession
+    ms.metadata = new MediaMetadata({ title: text.data.title, artist: text.data.authors, album: 'Shelfwise' })
+    ms.setActionHandler('play', () => setPaused(false))
+    ms.setActionHandler('pause', () => setPaused(true))
+    ms.setActionHandler('stop', stopListening)
+    return () => {
+      ms.setActionHandler('play', null)
+      ms.setActionHandler('pause', null)
+      ms.setActionHandler('stop', null)
+    }
+  }, [listening, text.data, stopListening])
+
+  // Highlights and notes: select words on the page to mark them; tap a mark to add a note.
+  const highlights = useMemo(() => marks.data ?? [], [marks.data])
+  const [picked, setPicked] = useState<{ anchor: Anchor; rect: DOMRect } | null>(null)
+  const [editing, setEditing] = useState<{ id: number; note: boolean } | null>(null)
+  const coarse = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches
+
+  useEffect(() => {
+    const el = pageRef.current
+    if (el) paintHighlights(el, highlights)
+  }, [highlights, sec, layoutKey, restored])
+
+  useEffect(() => {
+    let timer = 0
+    const onChange = () => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        const el = pageRef.current
+        const sel = window.getSelection()
+        const anchor = el ? anchorFromSelection(el, sel) : null
+        setPicked(anchor && sel ? { anchor, rect: sel.getRangeAt(0).getBoundingClientRect() } : null)
+      }, 200)
+    }
+    document.addEventListener('selectionchange', onChange)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('selectionchange', onChange)
+    }
+  }, [])
+
+  const refreshMarks = () => qc.invalidateQueries({ queryKey: ['highlights', bookId] })
+  const addHighlight = async (color: HighlightColor, withNote: boolean) => {
+    if (!picked) return
+    try {
+      const h = await highlightsApi.add({ bookId, ...picked.anchor, color })
+      window.getSelection()?.removeAllRanges()
+      setPicked(null)
+      qc.setQueryData<Highlight[]>(['highlights', bookId], (old) => [...(old ?? []), h])
+      refreshMarks()
+      if (withNote) setEditing({ id: h.id, note: true })
+    } catch (e) {
+      toast.error(e)
+    }
+  }
+  const changeHighlight = async (id: number, body: { note?: string | null; color?: HighlightColor }) => {
+    try {
+      const h = await highlightsApi.update(id, body)
+      qc.setQueryData<Highlight[]>(['highlights', bookId], (old) => (old ?? []).map((x) => (x.id === id ? h : x)))
+      if (body.note !== undefined) toast.success('Note saved')
+    } catch (e) {
+      toast.error(e)
+    }
+  }
+  const removeHighlight = async (id: number) => {
+    try {
+      await highlightsApi.remove(id)
+      qc.setQueryData<Highlight[]>(['highlights', bookId], (old) => (old ?? []).filter((x) => x.id !== id))
+      setEditing(null)
+    } catch (e) {
+      toast.error(e)
+    }
+  }
+  const shareQuote = async (quote: string) => {
+    if (!text.data) return
+    try {
+      const t0 = themes[prefs.theme]
+      const blob = await quotePicture({ quote, title: text.data.title, authors: text.data.authors, font: fontById(prefs.font).family, paper: t0.paper, ink: t0.ink, accent: t0.accent, muted: t0.muted })
+      const how = await shareOrDownload(blob, `${text.data.title.replace(/[^\p{L}\p{N}]+/gu, '-').slice(0, 60)}-quote.png`)
+      if (how === 'saved') toast.success('Quote picture saved')
+    } catch {
+      toast.error("Couldn't make the quote picture.")
+    }
+  }
+  const copyText = async (value: string, done: string) => {
+    try {
+      await navigator.clipboard.writeText(value)
+      toast.success(done)
+    } catch {
+      toast.error("Couldn't copy. Your browser didn't allow it.")
+    }
+  }
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return
       if (e.key === 'ArrowRight' || e.key === 'PageDown' || (e.key === ' ' && !e.shiftKey)) {
         e.preventDefault()
         next()
@@ -390,6 +690,11 @@ export default function ReaderPage() {
     }
     if ((e.target as HTMLElement).closest('a')) return
     if (window.getSelection?.()?.toString()) return
+    const mark = (e.target as HTMLElement).closest('mark.hl') as HTMLElement | null
+    if (mark?.dataset.h) {
+      setEditing({ id: Number(mark.dataset.h), note: false })
+      return
+    }
     const x = e.clientX / window.innerWidth
     if (x < 0.3) prev()
     else if (x > 0.7) next()
@@ -490,7 +795,7 @@ export default function ReaderPage() {
               lang="en"
               data-justify={prefs.justify}
               data-testid="book-page"
-              className={cn('book relative', !animate && 'animate-page-in')}
+              className={cn('book relative select-text', !animate && 'animate-page-in')}
               style={{
                 ...columns,
                 transform: `translateX(${-view * geo.perView * (geo.colW + geo.gap)}px)`,
@@ -554,6 +859,30 @@ export default function ReaderPage() {
               Sign in to save
             </Link>
           )}
+          {canListen && (
+            <button
+              type="button"
+              onClick={listening ? stopListening : startListening}
+              aria-pressed={listening}
+              className={iconBtn}
+              style={{ color: listening ? t.accent : t.muted }}
+              aria-label={listening ? 'Stop reading aloud' : 'Listen'}
+              title={listening ? 'Stop reading aloud' : 'Listen'}
+            >
+              <Headphones className="size-5" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setPanel(panel === 'notes' ? null : 'notes')}
+            aria-expanded={panel === 'notes'}
+            className={iconBtn}
+            style={{ color: t.muted }}
+            aria-label="Highlights and notes"
+            title="Highlights and notes"
+          >
+            <Highlighter className="size-5" />
+          </button>
           {chapters.length > 0 && (
             <button
               type="button"
@@ -604,6 +933,71 @@ export default function ReaderPage() {
         </div>
       </footer>
 
+      {picked && !editing && (
+        <SelectionBar
+          rect={picked.rect}
+          below={coarse}
+          theme={t}
+          signedIn={!!user}
+          onColor={(c) => addHighlight(c, false)}
+          onNote={() => addHighlight('yellow', true)}
+          onPicture={() => shareQuote(picked.anchor.quote)}
+          onCopy={() => copyText(`“${picked.anchor.quote}”\n— ${title}, ${text.data?.authors ?? ''}`, 'Copied')}
+        />
+      )}
+      {editing && highlights.find((h) => h.id === editing.id) && (
+        <HighlightSheet
+          highlight={highlights.find((h) => h.id === editing.id)!}
+          theme={t}
+          font={font.family}
+          focusNote={editing.note}
+          onClose={() => setEditing(null)}
+          onSave={(note) => changeHighlight(editing.id, { note: note.trim() || null })}
+          onColor={(color) => changeHighlight(editing.id, { color })}
+          onPicture={() => shareQuote(highlights.find((h) => h.id === editing.id)!.quote)}
+          onDelete={() => removeHighlight(editing.id)}
+        />
+      )}
+
+      {/* Listen mode controls */}
+      {listening && (
+        <div className={cn('fixed left-1/2 z-20 -translate-x-1/2 font-sans transition-all duration-300', showChrome ? 'bottom-16' : 'bottom-4')}>
+          <div className="flex items-center gap-1 rounded-full border py-1 pl-1 pr-2 shadow-lg" style={{ background: t.paper, borderColor: line, color: t.ink }}>
+            <button type="button" onClick={() => setPaused((p) => !p)} className={iconBtn} style={{ color: t.accent }} aria-label={paused ? 'Resume reading aloud' : 'Pause reading aloud'}>
+              {paused ? <Play className="size-5" /> : <Pause className="size-5" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => setPrefs({ ...prefs, rate: RATES[(RATES.indexOf(prefs.rate) + 1) % RATES.length] })}
+              className="rounded-full px-2 py-1 text-xs font-semibold tabular-nums hover:bg-black/5"
+              aria-label="Reading speed"
+              title="Reading speed"
+            >
+              {prefs.rate}×
+            </button>
+            {voices.length > 1 && (
+              <select
+                value={prefs.voice}
+                onChange={(e) => setPrefs({ ...prefs, voice: e.target.value })}
+                aria-label="Voice"
+                className="max-w-[9.5rem] truncate rounded bg-transparent py-1 text-xs"
+                style={{ color: t.ink }}
+              >
+                <option value="">Default voice</option>
+                {voices.map((v) => (
+                  <option key={v.voiceURI} value={v.voiceURI}>
+                    {v.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            <button type="button" onClick={stopListening} className={iconBtn} style={{ color: t.muted }} aria-label="Stop reading aloud">
+              <X className="size-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {panel && (
         <div className="fixed inset-0 z-30 font-sans" onClick={() => setPanel(null)}>
           <div
@@ -612,7 +1006,7 @@ export default function ReaderPage() {
             style={{ background: t.paper, color: t.ink, borderColor: line }}
           >
             <div className="flex items-center justify-between border-b px-4 py-3" style={{ borderColor: line }}>
-              <p className="text-sm font-semibold">{panel === 'chapters' ? 'Contents' : 'Reading settings'}</p>
+              <p className="text-sm font-semibold">{panel === 'chapters' ? 'Contents' : panel === 'notes' ? `Highlights and notes${highlights.length ? ` (${highlights.length})` : ''}` : 'Reading settings'}</p>
               <button type="button" onClick={() => setPanel(null)} className="rounded p-1" style={{ color: t.muted }} aria-label="Close">
                 <X className="size-4" />
               </button>
@@ -635,6 +1029,22 @@ export default function ReaderPage() {
                   </li>
                 ))}
               </ol>
+            ) : panel === 'notes' ? (
+              <NotesList
+                list={highlights}
+                theme={t}
+                font={font.family}
+                signedIn={!!user}
+                onGo={(h) => {
+                  goOffset(h.startBlock)
+                  setPanel(null)
+                }}
+                onOpen={(h) => {
+                  setPanel(null)
+                  setEditing({ id: h.id, note: true })
+                }}
+                onCopyAll={() => copyText(notesText(title, text.data?.authors ?? '', highlights), 'Notes copied')}
+              />
             ) : (
               <TypePanel prefs={prefs} setPrefs={setPrefs} theme={t} />
             )}

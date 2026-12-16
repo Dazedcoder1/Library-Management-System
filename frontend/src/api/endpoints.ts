@@ -30,6 +30,12 @@ import type {
   BulkResult,
   Reading,
   ReadingStats,
+  Highlight,
+  HighlightColor,
+  Challenge,
+  LibrarianAnswer,
+  LibrarianMessage,
+  LibrarianStatus,
   SetupStatus,
   TextStoreStatus,
   UserStatus,
@@ -176,6 +182,37 @@ export const readingApi = {
   favorites: () => http.get<BookSummary[]>('/me/favorites'),
   favorite: (bookId: number, on: boolean) =>
     on ? http.put<void>(`/books/${bookId}/favorite`) : http.del(`/books/${bookId}/favorite`),
+}
+
+export interface NewHighlight {
+  bookId: number
+  startBlock: number
+  startChar: number
+  endBlock: number
+  endChar: number
+  quote: string
+  note?: string | null
+  color: HighlightColor
+}
+
+export const highlightsApi = {
+  forBook: (bookId: number) => http.get<Highlight[]>('/me/highlights', { bookId }),
+  all: () => http.get<Highlight[]>('/me/highlights'),
+  add: (body: NewHighlight) => http.post<Highlight>('/me/highlights', body),
+  update: (id: number, body: { note?: string | null; color?: HighlightColor }) => http.patch<Highlight>(`/me/highlights/${id}`, body),
+  remove: (id: number) => http.del(`/me/highlights/${id}`),
+}
+
+export const challengesApi = {
+  list: () => http.get<Challenge[]>('/challenges'),
+  create: (body: { title: string; description?: string | null; goal: number; startsOn: string; endsOn: string }) => http.post<Challenge>('/challenges', body),
+  remove: (id: number) => http.del(`/challenges/${id}`),
+  join: (id: number, on: boolean) => (on ? http.put<Challenge>(`/challenges/${id}/join`) : http.del<Challenge>(`/challenges/${id}/join`)),
+}
+
+export const librarianApi = {
+  status: () => http.get<LibrarianStatus>('/librarian'),
+  ask: (messages: LibrarianMessage[]) => http.post<LibrarianAnswer>('/librarian', { messages }),
 }
 
 export const adminApi = {

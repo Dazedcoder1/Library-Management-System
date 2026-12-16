@@ -1,9 +1,13 @@
+import { useQuery } from '@tanstack/react-query'
+import { librarianApi } from '../api/endpoints'
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { BookHeart, BookOpen, ChevronDown, LogIn, LogOut, Megaphone, Menu, Monitor, Moon, Search, Sun, UserRound, X } from 'lucide-react'
 import { useAuth } from '../hooks/auth'
 import { useSettings } from '../hooks/settings'
 import { useTheme, type ThemeChoice } from '../hooks/theme'
+import { InstallButton } from './OfflineBits'
+import { LanguageMenu } from './LanguageMenu'
 import { cn } from '../lib/cn'
 import { titleCase } from '../lib/format'
 import { Avatar } from './Avatar'
@@ -14,7 +18,9 @@ import { Button } from './ui'
 
 function useVisibleNav(): NavItem[] {
   const { user, isStaff, isAdmin } = useAuth()
+  const librarian = useQuery({ queryKey: ['librarian'], queryFn: librarianApi.status, staleTime: 10 * 60_000, retry: false })
   return navItems.filter((n) => {
+    if (n.librarian && !librarian.data?.enabled) return false
     if (n.staff && !isStaff) return false
     if (n.admin && !isAdmin) return false
     if (n.auth && !user) return false
@@ -360,6 +366,8 @@ export function Layout() {
               </kbd>
             </button>
             <div className="ml-auto flex items-center gap-1">
+              <InstallButton />
+              <LanguageMenu />
               <ThemeToggle />
               {user && <NotificationsBell />}
               <UserMenu compact={topNav} />

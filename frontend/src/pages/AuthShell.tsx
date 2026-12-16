@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { BookOpen, BookMarked, Moon, Sparkles, Sun, Timer } from 'lucide-react'
 import { useTheme } from '../hooks/theme'
+import { LanguageMenu } from '../components/LanguageMenu'
 
 export function AuthShell({ title, subtitle, children }: { title: string; subtitle: ReactNode; children: ReactNode }) {
   const { resolved, setTheme } = useTheme()
@@ -33,14 +34,17 @@ export function AuthShell({ title, subtitle, children }: { title: string; subtit
         <p className="relative text-xs text-indigo-100/80">© {new Date().getFullYear()} Shelfwise</p>
       </div>
       <div className="relative flex items-center justify-center bg-white px-6 py-12 dark:bg-slate-950">
-        <button
-          type="button"
-          onClick={() => setTheme(resolved === 'dark' ? 'light' : 'dark')}
-          className="absolute right-4 top-4 rounded-lg p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-          aria-label="Toggle dark mode"
-        >
-          {resolved === 'dark' ? <Sun className="size-5" /> : <Moon className="size-5" />}
-        </button>
+        <div className="absolute right-4 top-4 flex items-center gap-1">
+          <LanguageMenu />
+          <button
+            type="button"
+            onClick={() => setTheme(resolved === 'dark' ? 'light' : 'dark')}
+            className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+            aria-label="Toggle dark mode"
+          >
+            {resolved === 'dark' ? <Sun className="size-5" /> : <Moon className="size-5" />}
+          </button>
+        </div>
         <div className="w-full max-w-sm">
           <Link to="/catalogue" className="mb-8 flex items-center gap-2 lg:hidden">
             <span className="flex size-9 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white">

@@ -28,6 +28,8 @@ const AdminPage = lazy(() => import('./pages/AdminPage'))
 const SetupPage = lazy(() => import('./pages/SetupPage'))
 const LandingPage = lazy(() => import('./pages/LandingPage'))
 const PaidBooksPage = lazy(() => import('./pages/PaidBooksPage'))
+const GoalsPage = lazy(() => import('./pages/GoalsPage'))
+const LibrarianPage = lazy(() => import('./pages/LibrarianPage'))
 
 /** The front door: a landing page for visitors, the dashboard for staff and Discover for members. */
 function Home() {
@@ -78,6 +80,8 @@ export function App() {
           <Route path="members/:id" element={<RequireStaff><MemberDetailPage /></RequireStaff>} />
           <Route path="account" element={<RequireAuth><AccountPage /></RequireAuth>} />
           <Route path="shelf" element={<RequireAuth><ShelfPage /></RequireAuth>} />
+          <Route path="goals" element={<RequireAuth><GoalsPage /></RequireAuth>} />
+          <Route path="ask" element={<LibrarianPage />} />
           <Route path="admin" element={<RequireAdmin><AdminPage /></RequireAdmin>} />
           <Route path="notifications" element={<RequireAuth><NotificationsPage /></RequireAuth>} />
           <Route path="settings" element={<RequireAdmin><SettingsPage /></RequireAdmin>} />

@@ -1,3 +1,4 @@
+import { ScanButton } from '../components/ScanButton'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -114,15 +115,24 @@ function CheckoutPanel({ initialBarcode }: { initialBarcode: string }) {
         description="Scan or type the member's card, then each copy's barcode."
       />
       <form onSubmit={submit} className="space-y-4 p-5">
-        <div className="relative">
-          <UserRound className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
-          <Input
-            aria-label="Library card number"
-            placeholder="Library card number, e.g. LIB-000123"
-            value={card}
-            onChange={(e) => setCard(e.target.value.toUpperCase())}
-            className="pl-9 font-mono"
-            autoComplete="off"
+        <div className="flex gap-2">
+          <div className="relative flex-1">
+            <UserRound className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
+            <Input
+              aria-label="Library card number"
+              placeholder="Library card number, e.g. LIB-000123"
+              value={card}
+              onChange={(e) => setCard(e.target.value.toUpperCase())}
+              className="pl-9 font-mono"
+              autoComplete="off"
+            />
+          </div>
+          <ScanButton
+            label="Scan the library card"
+            onScan={(code) => {
+              setCard(code.toUpperCase())
+              barcodeRef.current?.focus()
+            }}
           />
         </div>
         {member.isFetching && <Skeleton className="h-28" />}
@@ -132,17 +142,20 @@ function CheckoutPanel({ initialBarcode }: { initialBarcode: string }) {
             {member.error instanceof ApiError && member.error.status === 404 ? 'No member has that card number.' : errorMessage(member.error)}
           </p>
         )}
-        <div className="relative">
-          <ScanBarcode className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
-          <Input
-            ref={barcodeRef}
-            aria-label="Copy barcode"
-            placeholder="Copy barcode"
-            value={barcode}
-            onChange={(e) => setBarcode(e.target.value.toUpperCase())}
-            className="pl-9 font-mono"
-            autoComplete="off"
-          />
+        <div className="flex gap-2">
+          <div className="relative flex-1">
+            <ScanBarcode className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
+            <Input
+              ref={barcodeRef}
+              aria-label="Copy barcode"
+              placeholder="Copy barcode"
+              value={barcode}
+              onChange={(e) => setBarcode(e.target.value.toUpperCase())}
+              className="pl-9 font-mono"
+              autoComplete="off"
+            />
+          </div>
+          <ScanButton label="Scan the copy's barcode" onScan={(code) => setBarcode(code.toUpperCase())} />
         </div>
         <Button type="submit" className="w-full" loading={busy}>
           Check out
@@ -197,16 +210,19 @@ function ReturnPanel() {
         description="Scan a barcode to check a copy back in."
       />
       <form onSubmit={submit} className="space-y-4 p-5">
-        <div className="relative">
-          <ScanBarcode className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
-          <Input
-            aria-label="Barcode to return"
-            placeholder="Copy barcode"
-            value={barcode}
-            onChange={(e) => setBarcode(e.target.value.toUpperCase())}
-            className="pl-9 font-mono"
-            autoComplete="off"
-          />
+        <div className="flex gap-2">
+          <div className="relative flex-1">
+            <ScanBarcode className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
+            <Input
+              aria-label="Barcode to return"
+              placeholder="Copy barcode"
+              value={barcode}
+              onChange={(e) => setBarcode(e.target.value.toUpperCase())}
+              className="pl-9 font-mono"
+              autoComplete="off"
+            />
+          </div>
+          <ScanButton label="Scan the copy to return" onScan={(code) => setBarcode(code.toUpperCase())} />
         </div>
         <Button type="submit" variant="secondary" className="w-full" loading={busy}>
           Return

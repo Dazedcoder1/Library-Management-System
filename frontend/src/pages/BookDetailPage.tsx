@@ -1,3 +1,4 @@
+import { SaveOfflineButton } from '../components/OfflineBits'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -481,7 +482,7 @@ function SimilarBooks({ id }: { id: number }) {
         {similar.data.map((b) => (
           <Link key={b.id} to={`/books/${b.id}`} className="group">
             <BookCover title={b.title} authors={b.authors} coverUrl={b.coverUrl} size="sm" className="transition group-hover:-translate-y-1" />
-            <p className="mt-2 line-clamp-2 text-xs font-medium text-slate-700 group-hover:text-indigo-600 dark:text-slate-300">{b.title}</p>
+            <p translate="no" className="mt-2 line-clamp-2 text-xs font-medium text-slate-700 group-hover:text-indigo-600 dark:text-slate-300">{b.title}</p>
           </Link>
         ))}
       </div>
@@ -552,7 +553,7 @@ export default function BookDetailPage() {
             {dueSoon && <Badge tone="amber">Due soon</Badge>}
             {b.myLoan?.overdue && <Badge tone="red">Overdue</Badge>}
           </div>
-          <h1 className="mt-3 text-3xl font-semibold tracking-tight text-slate-900 dark:text-white">{b.title}</h1>
+          <h1 translate="no" className="mt-3 text-3xl font-semibold tracking-tight text-slate-900 dark:text-white">{b.title}</h1>
           {b.subtitle && <p className="mt-1 text-lg text-slate-600 dark:text-slate-300">{b.subtitle}</p>}
           <p className="mt-2 text-slate-600 dark:text-slate-300">
             by <span className="font-medium text-slate-900 dark:text-white">{b.authors}</span>
@@ -751,6 +752,7 @@ function ReadBar({ book }: { book: BookDetail }) {
           <Heart className={cn('size-4 transition', favorite && 'fill-rose-500 text-rose-500', pop && 'animate-heart-pop')} />
           {favorite ? 'Saved' : 'Save'}
         </Button>
+        {book.readable && <SaveOfflineButton bookId={book.id} />}
         {book.readable && external && (
           <a href={external} target="_blank" rel="noopener noreferrer" className="text-xs text-slate-500 hover:underline dark:text-slate-400">
             Public domain edition from Project Gutenberg
