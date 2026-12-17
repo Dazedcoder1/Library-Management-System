@@ -1,69 +1,143 @@
-# Shelfwise: a modern library management system
+# Shelfwise
 
-Shelfwise runs a small library end to end. It has a searchable catalogue with covers and reviews, self-service accounts for members, a fast checkout and return desk for librarians, hold queues, automatic fines, reminders and a live dashboard.
+**A modern library management system: a catalogue of about 10,000 free books you can read in the browser, self-service accounts for members, and a full workspace for librarians and admins.**
 
-It replaces the original console app, which kept data in plain text files and ran as a menu in the terminal, with a web app backed by a real database.
+[![CI](https://github.com/Dazedcoder1/Library-Management-System/actions/workflows/ci.yml/badge.svg)](https://github.com/Dazedcoder1/Library-Management-System/actions/workflows/ci.yml)
+[![Website](https://github.com/Dazedcoder1/Library-Management-System/actions/workflows/pages.yml/badge.svg)](https://github.com/Dazedcoder1/Library-Management-System/actions/workflows/pages.yml)
 
-**Website:** [dazedcoder1.github.io/Library-Management-System](https://dazedcoder1.github.io/Library-Management-System/). Until the server is running on Neon (see [Deploy on Neon](#deploy-on-neon)), the website is a demo that runs in your browser with sample data. Once the repository variable `API_URL` points at the server, the same address becomes the real library, with real accounts kept on the server.
+**Live demo:** [dazedcoder1.github.io/Library-Management-System](https://dazedcoder1.github.io/Library-Management-System/)
+
+![The librarian's Overview dashboard](docs/screenshots/overview.webp)
+
+## Contents
+
+- [Try the demo](#try-the-demo)
+- [Screenshots](#screenshots)
+- [Features](#features)
+- [Tech stack](#tech-stack)
+- [Run it on your computer](#run-it-on-your-computer)
+- [Setting up the library](#setting-up-the-library)
+- [Deploy on Neon](#deploy-on-neon)
+- [Configuration](#configuration)
+- [Tests](#tests)
+- [Free book catalogue](#free-book-catalogue)
+- [API](#api)
+- [Project structure](#project-structure)
+- [Roadmap](#roadmap)
+- [History](#history)
+
+## Try the demo
+
+The website runs as a demo until a server is connected (see [Deploy on Neon](#deploy-on-neon)). The demo works entirely in your browser with sample data: nothing you do leaves your browser, and **Reset demo data** at the top of every page starts it fresh. Please don't use a real password there.
+
+Sign in with one of the sample accounts:
+
+| Role | Email | Password |
+| --- | --- | --- |
+| Admin | `admin@library.local` | `admin123` |
+| Librarian | `librarian@library.local` | `librarian123` |
+| Member | `member@library.local` | `member123` |
+
+These accounts exist only in the demo. A real library starts with no accounts and asks you to create the admin on first run.
+
+## Screenshots
+
+| Discover | Circulation desk |
+| --- | --- |
+| ![Discover page with search, book of the day and genre shelves](docs/screenshots/discover.webp) | ![Circulation desk with issue, return and the transaction list](docs/screenshots/circulation.webp) |
+
+![The reader showing a two-page spread of Pride and Prejudice with its illustrations](docs/screenshots/reader.webp)
 
 ## Features
 
-**For members**
-- A Discover home page with a big search box, genre tiles, and shelves of popular, top-rated, new and per-genre books.
-- About 10,000 public-domain books from Project Gutenberg across 24 genres. Members read the whole book right in the app with **Read now**, with no trip to another site.
-- A reader built for long books: pages you turn with the arrow keys or a swipe, a chapter list, light, sepia and dark pages, serif or sans text in five sizes, and your place saved as you read. Illustrated books show their pictures in place, with their captions, taken from Project Gutenberg's illustrated edition.
-- **My shelf**: books in progress, books you finished and books you saved, plus a yearly reading goal with a progress ring.
-- **Book of the day**, **Continue reading** and a **Surprise me** button on the Discover page.
-- Browse and search the catalogue by title, author, ISBN or tag. Filter by genre, language, year and availability, and sort by newest, most popular or highest rated.
-- Book pages show cover art, availability by copy, "more like this" suggestions, star ratings and reviews.
-- Place holds on books that are out. You see your place in the queue and get a notification when the book is waiting for you.
-- Renew loans yourself, unless someone is waiting for the book.
-- "My account" shows your loans with due dates, holds, fines and your library card number.
-- In-app notifications tell you when a book is ready to collect, a loan is due soon or a loan is overdue.
+### For members
 
-**For librarians**
-- Circulation desk: check out by card number and barcode, and return by barcode alone. Late fines are worked out on return, and the copy goes straight to the next person in the hold queue.
-- Catalogue editor with an ISBN lookup that fills in the title, authors, cover and description from Open Library.
-- Upload a book's cover picture, and attach the book itself as a PDF, EPUB or text file (up to 50 MB) that signed-in members can download.
-- Copy management with barcodes, shelf locations and statuses (available, damaged, lost, withdrawn).
-- Member directory with search, borrowing history, fines, and suspend or reactivate.
-- Fines: overdue fines per day with a per-loan cap, lost-item fees, manual charges, and payments or waivers with a note.
-- Dashboard: totals, a 30-day chart of checkouts and returns, popular titles, genre mix and recent activity.
-- CSV import and export of the catalogue, including each book's read-online link.
-- Keyboard command palette (Ctrl+K or ⌘K), dark mode, and a layout that works on phones.
+- **Discover:** a big search box, book of the day, "continue reading", a **Surprise me** button, genre tiles and shelves of popular, free, paid and top-rated books.
+- **About 10,000 free books** from Project Gutenberg across 24 genres, read in full inside the app with **Read now**.
+- **A reader that feels like a book:** typeset pages you turn with a click, the arrow keys or a swipe, a two-page spread on wide screens, a chapter list, and your place saved as you read.
+  - 11 fonts, including Literata, Garamond, Baskerville and OpenDyslexic, plus text size, line spacing, margins and alignment.
+  - Five page colours: white, paper, sepia, dusk and night.
+  - Illustrated books show their pictures in place, with captions, from Project Gutenberg's illustrated editions.
+- **Listen mode:** the reader reads the book aloud with the voices already on your device, at the speed you choose.
+- **Highlights and notes:** highlight passages in four colours, add notes, and turn a quote into a picture to share.
+- **Install and read offline:** install Shelfwise like an app, and books you've opened keep working without a connection.
+- **Goals, badges and challenges:** a yearly reading goal, badges for reading streaks and for exploring genres, and reading challenges set by the library, with a leaderboard.
+- **My shelf:** books in progress, finished and saved.
+- **Paid books:** a separate shelf of books with a price and an optional link to buy them from a shop. Shelfwise takes no payments itself.
+- **Catalogue search** by title, author, ISBN or tag, with filters for genre, language, year and availability.
+- **Book pages** with cover art, availability by copy, "more like this", star ratings and reviews.
+- **Holds** on books that are out, with your place in the queue.
+- **My account:** loans with due dates, renewals, holds, fines, and a library card with a barcode you can print.
+- **Notifications** when a hold is ready, a loan is due soon or a loan is overdue.
+- **Hindi and Bengali:** the site's own text in English, हिन्दी or বাংলা. Book texts and titles stay in their own language.
+- **Ask a librarian:** describe what you'd like to read and get matching books from the catalogue by keyword.
 
-**For admins: the Admin portal**
-- Overview: people, titles, free books, stored texts, readers, a 30-day chart of new accounts, the most-read books, and where uploaded files are kept.
-- Users: search by role and status, change roles, suspend or reactivate, set a new password, delete.
-- Books: select many books at once to move them to a genre, add a copy to each, or delete them; export the catalogue as CSV.
-- Reviews: search and filter by rating, and remove reviews.
-- Activity log: every action in the library, searchable and filterable.
-- Free books: add any public-domain book by its Project Gutenberg number, and download book texts into the database in the background.
-- Settings: lending rules, an announcement shown at the top of every page, and switches for sign-ups and online reading.
+### For librarians: the workspace
 
-**Under the hood**
-- A schedule on Neon runs every 15 minutes to send due-soon and overdue reminders and expire holds that weren't collected in time.
-- Token-based sign-in, hashed passwords, and role checks on every endpoint. CSV exports are guarded against spreadsheet formula injection.
-- Uploaded covers and book files go to Neon's object storage, or to an S3 bucket of your own when one is set (AWS S3, Cloudflare R2, MinIO or any S3-compatible store). Downloads use links that stop working after 15 minutes.
-- Book texts are fetched from Project Gutenberg the first time someone opens a book, then stored compressed in the library's own database, so later reads don't depend on Project Gutenberg.
-- Gentle animations throughout (page transitions, sections that fade in as you scroll, page turns in the reader), switched off for people who ask their device for reduced motion.
-- 46 server tests, run against both an in-memory Postgres and a real one, and 43 website tests, run on every push by GitHub Actions.
+- **Navigation:** a grouped sidebar you can collapse, breadcrumbs, a command palette (Ctrl+K or ⌘K) and keyboard shortcuts. Press `g` then a letter to jump (`g o` Overview, `g c` Circulation desk, `g i` Book inventory, `g m` Members, `g r` Reservations, `g f` Fines), and `?` to list them all.
+- **Overview dashboard:**
+  - 10 key numbers, each with a plain definition: titles, physical copies, available copies, titles on loan, active loans, overdue loans, pending reservations, ready for pickup, registered members and outstanding fines.
+  - Analytics for the last 7, 30 or 90 days, 12 months or any dates you pick, filtered by genre. Charts cover checkouts and returns, overdue loans, popular books, active members, genres, copies by status and books with the longest hold queues. Every chart has a table version for screen readers.
+  - A live activity feed you can filter by circulation, reservations, members, fines or inventory.
+  - Seven quick actions: issue a book, return a book, register a book, add a physical copy, find a member, view overdue loans and manage reservations.
+- **Circulation desk:**
+  - **Issue:** scan the member's card and the copy's barcode, see any problem (account suspended, unpaid fines, too many books out, a copy of this title already on loan) and confirm.
+  - **Return:** scan a copy to see its loan, how late it is, the fine and who is next in the hold queue, then confirm. Mark a book as damaged and add a charge.
+  - The desk records which librarian issued and returned each loan.
+- **Renewals:** one set of renewal rules for members and the desk, with every reason a loan can't be renewed shown in plain words, and a confirmation that shows the new due date. Renewal history shows whether the member or the desk renewed.
+- **Transaction history:**
+  - Search by title, member, card number, barcode or transaction reference (such as `TX-000123`).
+  - Filter by issue, due or return dates, librarian, member, book and return condition.
+  - Sort by due date, issue date, return date, title or member, and show 10, 20, 50 or 100 rows per page.
+  - Filters stay in the page address, so a filtered view can be bookmarked or shared.
+  - Open any transaction for its full detail and renewal history, and print a receipt that shows the member's card number, not their contact details.
+- **Phone barcode scanning:** scan cards and copy barcodes with the phone's camera at the desk, in browsers that support it.
+- **Book inventory:** a catalogue editor with ISBN lookup from Open Library, cover uploads, book files (PDF, EPUB or text, up to 50 MB) for members to download, and copies with barcodes, shelf locations and statuses.
+- **Members:** search, borrowing history, fines, and suspend or reactivate.
+- **Reservations** and **fines:** hold queues, overdue fines per day with a cap per loan, lost-item fees, manual charges, payments and waivers with a note.
+- **CSV import and export** of the catalogue.
+
+### For admins: the Admin portal
+
+- **Overview:** people, titles, free books, stored texts, readers, new accounts over 30 days and the most-read books.
+- **Users:** search by role and status, change roles, suspend or reactivate, set a new password, delete.
+- **Books:** select many books at once to move them to a genre, add a copy to each, or delete them.
+- **Reviews:** search, filter by rating and remove.
+- **Activity log:** every action in the library, searchable and filterable.
+- **Free books:** add any public-domain book by its Project Gutenberg number, and store book texts in the database in the background.
+- **Settings:** lending rules, an announcement shown on every page, and switches for sign-ups and online reading.
+
+### Design
+
+- A landing page for visitors with a red masthead, a black tab bar and black-and-white cover tiles.
+- One crimson and warm-charcoal colour palette across every page, in light and dark mode.
+- Animations throughout: cascading tiles, 3D book covers, numbers that count up and page turns in the reader. They switch off for anyone whose device asks for reduced motion.
+- Layouts that work on phones down to 320 pixels wide.
+
+### Under the hood
+
+- A schedule on Neon runs every 15 minutes to send due-soon and overdue reminders and to expire holds that weren't collected in time.
+- Token-based sign-in, hashed passwords and role checks on every endpoint. CSV exports are guarded against spreadsheet formula injection.
+- Uploaded covers and book files go to Neon's object storage, or to your own S3-compatible bucket (AWS S3, Cloudflare R2, MinIO). Downloads use links that stop working after 15 minutes.
+- Book texts are fetched from Project Gutenberg the first time someone opens a book, then stored compressed in the library's own database.
+- Database changes are made by numbered migrations that only add to the schema.
 
 ## Tech stack
 
 | Part | Built with |
 | --- | --- |
-| Server | TypeScript, [Hono](https://hono.dev), node-postgres, run as a [Neon Function](https://neon.com/docs) (Node.js 24) |
+| Server | TypeScript, [Hono](https://hono.dev) and node-postgres, run as a [Neon Function](https://neon.com/docs) |
 | Database | Neon Postgres |
-| File storage | Neon object storage (S3-compatible) |
-| Website | React 19, TypeScript, Vite, Tailwind CSS 4, TanStack Query, Recharts, hosted on GitHub Pages |
+| File storage | Neon object storage, or any S3-compatible bucket |
+| Website | React 19, TypeScript, Vite 7, Tailwind CSS 4, TanStack Query, React Router, Recharts, hosted on GitHub Pages |
 | Tests | Vitest, PGlite (Postgres in memory), Testing Library |
+| CI | GitHub Actions: type checks, tests and builds on every push |
 
-Everything runs on Neon: the database, the API, the file bucket and the 15-minute housekeeping schedule are all declared in `server/neon.ts`. The website is static and lives on GitHub Pages.
+The database, the API, the file bucket and the 15-minute schedule are all declared in `server/neon.ts`. The website is static.
 
 ## Run it on your computer
 
-You need **Node.js 22 or newer** and a Postgres database: a Neon branch, or Postgres on your computer.
+You need **Node.js 22 or newer** and a Postgres database, such as a Neon branch or Postgres on your computer.
 
 Start the API on http://localhost:8080:
 
@@ -81,13 +155,13 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173. The dev server passes `/api` calls to the API on port 8080. Without a bucket set, uploaded files are kept in memory until the API stops.
+Open http://localhost:5173. The website passes `/api` calls to the API on port 8080. Without a bucket set, uploaded files are kept in memory until the API stops.
 
-To try the website alone, with sample data and no server, run `npx vite --mode demo` in `frontend`.
+To try the website alone with sample data and no server, run `npx vite --mode demo` in `frontend`.
 
 ## Setting up the library
 
-A new library has no accounts and no sample data, only the free books, each one an online edition that opens in the reader. The first time anyone opens the website it shows **Set up your library**: enter the library's name, your name, your email and a password (at least 8 characters). That becomes the admin account and you're signed in. The page then closes for good, and you add librarians from the Admin portal while members sign up themselves.
+A new library has no accounts and no sample data, only the free books. The first time anyone opens the website it shows **Set up your library**: enter the library's name, your name, your email and a password of at least 8 characters. That becomes the admin account and you're signed in. The setup page then closes for good. Add librarians from the Admin portal; members sign up themselves.
 
 ## Deploy on Neon
 
@@ -108,63 +182,72 @@ You need a [Neon](https://neon.com) account (the free plan is enough) and Node.j
    neon link --project-name shelfwise --region-id aws-ap-southeast-1
    ```
 
-3. Deploy. This reads `neon.ts` and sets up the API function, the file bucket and the housekeeping schedule on the project's main branch. It prints the API's web address when it's done.
+3. Deploy. This reads `neon.ts`, sets up the API function, the file bucket and the schedule, and prints the API's web address.
 
    ```bash
    neon deploy
    ```
 
-   `neon deploy` also writes the branch's settings, such as `DATABASE_URL`, to `server/.env` on your computer. That file holds a password and is never committed.
+   `neon deploy` writes the branch's settings, such as `DATABASE_URL`, to `server/.env` on your computer. That file holds a password and is never committed.
 
 4. Open the API's address with `/api/health` on the end. It answers `{"status":"UP"}`. The first request creates the tables and adds the free books, so it can take a few seconds.
 
-5. Point the website at the API: in GitHub, open **Settings > Secrets and variables > Actions > Variables**, add a repository variable named `API_URL` with the API's address, then run the **Website** workflow. The Pages site becomes the real library.
+5. Point the website at the API. In GitHub, open **Settings > Secrets and variables > Actions > Variables**, add a repository variable named `API_URL` with the API's address, then run the **Website** workflow. The Pages site becomes the real library.
 
 6. Open the website and fill in **Set up your library** to create the admin account.
 
-To ship a new version of the API later, run `neon deploy` in `server` again. `neon status` shows what is running.
+To ship a new version of the API, run `neon deploy` in `server` again. `neon status` shows what is running.
 
 ### How the website and the demo are built
 
-The `Website` workflow publishes the web app to the `gh-pages` branch on every push to `main`.
+The **Website** workflow publishes the web app to the `gh-pages` branch on every push to `main`.
 
-- **Real app:** when the repository variable `API_URL` is set, the workflow builds the real app with `VITE_API_URL` set to it. Everything (accounts, loans, book texts, uploads) then lives on Neon. The API allows the GitHub Pages address by default; set `CORS_ORIGINS` to allow other addresses.
-- **Demo:** without `API_URL`, it builds the demo, where a stand-in for the API runs in the browser (`frontend/src/demo/`) over sample data kept in localStorage. The demo has no server to fetch book texts, so the workflow downloads them with `scripts/catalog/fetch-demo-texts.mjs` and ships them with the site as gzipped files. Build it yourself with `npm run build:demo`.
+- **Real app:** when the repository variable `API_URL` is set, the workflow builds the app with `VITE_API_URL` set to it, and everything (accounts, loans, book texts, uploads) lives on Neon. The API allows the GitHub Pages address by default; set `CORS_ORIGINS` to allow others.
+- **Demo:** without `API_URL`, it builds the demo, where a stand-in for the API runs in the browser (`frontend/src/demo/`) over sample data kept in localStorage. The workflow downloads book texts with `scripts/catalog/fetch-demo-texts.mjs` and ships them with the site. Build it yourself with `npm run build:demo`.
 
 ## Configuration
 
-Neon sets `DATABASE_URL` and the bucket's keys for the function by itself. The rest is optional. Set a value in your shell or in `server/.env` before `neon deploy`, and `neon.ts` passes it to the function.
+Neon sets `DATABASE_URL` and the bucket's keys by itself. Everything else is optional.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `JWT_SECRET` | made by the server | Key that signs sign-in tokens. When unset, the server makes a random one and keeps it in the database. Changing it signs everyone out |
 | `CORS_ORIGINS` | `https://dazedcoder1.github.io,http://localhost:5173` | Web addresses allowed to call the API, comma separated |
 | `APP_TIME_ZONE` | `Asia/Kolkata` | Time zone for "due today" and the daily charts |
-| `APP_JWT_TTL_HOURS` | `12` | How long a sign-in lasts |
-| `APP_SEED_FREE_BOOKS` | `true` | Start an empty catalogue with the free Project Gutenberg books as online editions. Happens once |
-| `S3_BUCKET` | empty | Use an S3 bucket of your own instead of Neon's, with `S3_REGION`, `S3_ENDPOINT`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` and, for MinIO, `S3_PATH_STYLE=true` |
+| `APP_JWT_TTL_HOURS` | `12` | How long a sign-in lasts, in hours |
+| `APP_SEED_FREE_BOOKS` | `true` | Fill an empty catalogue with the free Project Gutenberg books. Happens once |
+| `S3_BUCKET` | empty | Use your own S3 bucket, with `S3_REGION`, `S3_ENDPOINT`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` and, for MinIO, `S3_PATH_STYLE=true` |
 | `PORT` | `8080` | Port for `npm run dev` |
 
-Lending rules, such as loan length and fines, are changed in the app under **Settings**, not in config files.
+When you run the API on your computer, set any of these in your shell or in `server/.env`. On Neon, `server/neon.ts` passes `JWT_SECRET`, `CORS_ORIGINS` and `APP_TIME_ZONE` to the function; add any other variable to the `env` list there before `neon deploy`.
 
-A database that the old Java server set up keeps working: the new server finds its tables and carries on from them.
+Lending rules, such as loan length, renewals and fines, are changed in the app under **Settings**.
 
 ## Tests
 
 ```bash
-cd server && npm test          # sign-in, lending rules, fines, holds, CSV, files, reader, admin, and every answer the website reads
-cd frontend && npm test        # components, pages and the API client
+cd server && npm test          # about 74 tests: sign-in, lending rules, renewals, fines, holds, CSV, files, reader, admin, dashboard
+cd frontend && npx tsc -b && npm test   # 115 tests: components, pages, the API client and helpers
 ```
 
-The server tests run on PGlite, a Postgres that runs in memory, so they need no database. To run them against a real Postgres as well, set `TEST_DATABASE_URL` to a user who may create databases; each test gets a database of its own.
+The server tests run on PGlite, a Postgres that runs in memory, so they need no database. To also run them against a real Postgres, set `TEST_DATABASE_URL` to a user who may create databases; each test gets a database of its own.
+
+GitHub Actions runs the type checks, both test suites and both builds on every push and pull request.
 
 ## Free book catalogue
 
-`server/catalog/gutenberg-books.json` holds about 10,000 public-domain books from [Project Gutenberg](https://www.gutenberg.org), picked by genre and download count from Project Gutenberg's own catalogue, leaving out books Project Gutenberg has no plain-text edition of so that every one opens in the reader. A new library adds them as online editions with no paper copies; a library that started with an earlier, smaller list gets just the new books on its next start, and books its staff removed stay removed. The demo site uses the same list, written compactly to `frontend/src/demo/free-books.json`. GitHub Pages sites can be 1 GB at most, so the demo ships the texts of the most downloaded books up to 800 MB; the other books show their details and open on Project Gutenberg in the demo, and every book opens in the reader in the full app, which fetches each text the first time someone reads it. Pictures come from each book's illustrated HTML edition: the reader finds each picture's place from the text printed around it, and the pictures themselves load from Project Gutenberg. To refresh it, run the **Refresh book catalogue** workflow, or follow the steps at the top of `scripts/catalog/fetch-gutenberg.mjs` and then run `node scripts/catalog/add-to-demo-seed.mjs`.
+`server/catalog/gutenberg-books.json` lists about 10,000 public-domain books from [Project Gutenberg](https://www.gutenberg.org), picked by genre and download count, each with a plain-text edition so it opens in the reader.
+
+- A new library adds them as online editions with no paper copies. A library that started with an earlier list gets only the new books on its next start, and books its staff removed stay removed.
+- The full app fetches each text the first time someone reads it.
+- The demo site ships the texts of the most downloaded books, up to 800 MB, because GitHub Pages sites can be 1 GB at most. Other books open on Project Gutenberg in the demo.
+- Pictures come from each book's illustrated HTML edition and load from Project Gutenberg.
+
+To refresh the list, run the **Refresh book catalogue** workflow, or follow the steps at the top of `scripts/catalog/fetch-gutenberg.mjs` and then run `node scripts/catalog/add-to-demo-seed.mjs`.
 
 ## API
 
-The full REST reference is in [docs/API.md](docs/API.md).
+The full REST reference, with every endpoint, parameter and response, is in [docs/API.md](docs/API.md).
 
 ## Project structure
 
@@ -172,28 +255,33 @@ The full REST reference is in [docs/API.md](docs/API.md).
 server/                  The API, run as a Neon Function
   neon.ts                what Neon sets up: the function, the bucket, the schedule
   functions/api.ts       the function's entry point
-  src/                   routes, lending rules, database schema, storage
-  src/routes/            one file per area: books, lending, reading, admin, files…
+  src/                   lending rules, database migrations, storage
+  src/routes/            one file per area: books, circulation, dashboard, reading, admin, files…
   catalog/               the bundled free books
   test/                  API tests
 frontend/                React web app
   src/api/               typed API client
-  src/components/        layout, command palette, shared UI
+  src/components/        layout, staff navigation, dialogs, tables, shared UI
   src/pages/             one file per screen
+  src/lib/               helpers: barcodes, date ranges, highlights, listen mode, offline
+  src/i18n/              English, Hindi and Bengali text
   src/demo/              in-browser API used by the demo site
+scripts/catalog/         builds the free book list and the demo's book texts
 docs/API.md              REST API reference
+docs/screenshots/        pictures used in this README
 ```
 
-## What changed from version 1
+## Roadmap
 
-Version 1 was a Java console program that kept books, members and issued books in text files. It covered adding books and members, issuing and returning books, and removing members, one menu at a time, for a single operator.
+The librarian workspace is being built in steps, one pull request each. Done so far: staff navigation, the Overview dashboard, the circulation desk, renewals and transaction history. Next come printable receipts, followed by deeper work on members, reservations, fines and payments, and book inventory.
 
-Version 2 is a rewrite:
+## History
+
+Version 1 was a Java console program that kept books, members and issued books in text files, with one menu for a single operator. Shelfwise is a rewrite:
+
 - A web app for members and staff replaces the terminal menu.
-- A real database with migrations replaces the text files.
-- Version 2 first ran on Java and Spring Boot. It now runs entirely on Neon, with the API written in TypeScript.
-- Accounts, roles and secure sign-in are new.
-- Copies and barcodes, due dates, renewals, hold queues, fines, reviews, notifications and reports are all new.
-- Automated tests and CI are new.
+- A Postgres database with migrations replaces the text files.
+- The server first ran on Java and Spring Boot and now runs entirely on Neon, written in TypeScript.
+- Accounts, roles, secure sign-in, copies and barcodes, due dates, renewals, holds, fines, reviews, notifications, reports, the reader and automated tests are all new.
 
-The old code was removed rather than kept next to the new app. It's still in the Git history.
+The old code is still in the Git history.

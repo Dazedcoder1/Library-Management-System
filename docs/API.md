@@ -102,22 +102,44 @@ Every error returns `{ status, error, message, fieldErrors?: { [field]: message 
 
 | Method | Path | Who | Notes |
 |---|---|---|---|
-| GET | `/loans` | staff | `status` = `ACTIVE` \| `OVERDUE` \| `RETURNED` \| `LOST` \| `ALL` (default ACTIVE), `memberId`, `q` (title/member/barcode), `page`, `size` → `Page<Loan>` |
-| POST | `/loans/checkout` | staff | `{ memberId? , cardNumber?, barcode }` → `Loan`. Checking out a copy that sits on the hold shelf for this member fulfils the hold. |
-| POST | `/loans/{id}/renew` | staff or the borrower | → `Loan` (409 when max renewals reached, overdue, or someone is waiting) |
-| POST | `/loans/{id}/return` | staff | → `ReturnResult` |
-| POST | `/loans/return` | staff | `{ barcode }` → `ReturnResult` |
+| GET | `/loans` | staff | Transaction history. `status` = `ACTIVE` \| `OVERDUE` \| `RETURNED` \| `LOST` \| `ALL` (default ACTIVE), `memberId`, `bookId`, `librarianId` (issued or checked in by), `condition` = `GOOD` \| `DAMAGED` \| `LOST`, `q`, `dates` + `from` / `to`, `sort` + `dir`, `page`, `size` → `Page<Loan>` |
+| GET | `/loans/librarians` | staff | everyone who has issued or checked in a loan, for the librarian filter → `[{ id, fullName }]` |
+| GET | `/loans/{id}` | staff or the borrower | `Loan` plus `renewalHistory: [{ renewedAt, renewedByName, byMember, oldDueAt, newDueAt }]` and `fines: Fine[]` |
+| GET | `/loans/{id}/renewal` | staff or the borrower | changes nothing → `{ loan, eligible, problems[], newDueAt, renewalDays, renewalsLeft, waitingHolds }` |
+| POST | `/loans/checkout/preview` | staff | `{ memberId?, cardNumber?, barcode }`, changes nothing → `CheckoutPreview` |
+| POST | `/loans/checkout` | staff | `{ memberId?, cardNumber?, barcode }` → 201 `Loan`. Checking out a copy that sits on the hold shelf for this member fulfils the hold. 409 with the first problem the preview would show. |
+| POST | `/loans/{id}/renew` | staff or the borrower | → `Loan`. 409 with the first reason from `/loans/{id}/renewal` (overdue, no renewals left, someone else is waiting, borrowing blocked). |
+| POST | `/loans/return/preview` | staff | `{ barcode }`, changes nothing → `{ loan, daysLate, overdueFine, nextInLine }` (`nextInLine` is the next waiting member's name, or null) |
+| POST | `/loans/{id}/return` | staff | optional `{ condition?, damageCharge?, note? }` → `ReturnResult` |
+| POST | `/loans/return` | staff | `{ barcode, condition?, damageCharge?, note? }` → `ReturnResult` |
 | POST | `/loans/{id}/lost` | staff | marks the copy lost and charges the lost item fee → `Loan` |
+
+Search and filters for `GET /loans`:
+- `q` matches the title, the member's name, the copy barcode or the library card number. A receipt reference such as `TX-000123` finds that loan.
+- `dates` picks which date the range applies to: `checkedOut` (default), `due` or `returned`. `from` is inclusive and `to` is exclusive, both ISO instants. A bad key, a date that isn't a date or a range that ends before it starts answers 400.
+- `sort` = `due` \| `checkedOut` \| `returned` \| `title` \| `member`, `dir` = `asc` \| `desc` (default desc). Without `sort`, active and overdue loans come soonest due first and the rest newest first.
+
+Return options: `condition` is `GOOD` (default) or `DAMAGED`. `damageCharge` (above zero) adds a damage fine and is only allowed with `DAMAGED`. `note` is up to 500 characters.
 
 `Loan`:
 ```
 { id, bookId, bookTitle, bookAuthors, coverUrl, copyId, barcode,
   memberId, memberName, memberCard,
   checkedOutAt, dueAt, returnedAt, renewals, maxRenewals,
-  status: "ACTIVE"|"RETURNED"|"LOST", overdue: boolean, daysOverdue, accruedFine, canRenew: boolean }
+  status: "ACTIVE"|"RETURNED"|"LOST", overdue: boolean, daysOverdue, accruedFine,
+  canRenew: boolean, renewBlockedReason (or null),
+  issuedByName, returnedByName, returnCondition: "GOOD"|"DAMAGED"|"LOST"|null }
 ```
 
-`ReturnResult`: `{ loan: Loan, fine: Fine | null, holdReadyFor: { holdId, memberName } | null }`
+`CheckoutPreview`:
+```
+{ member: { id, fullName, cardNumber, status, activeLoans, overdueLoans, outstandingFines },
+  copy: { id, barcode, status, shelfLocation, bookId, bookTitle, bookAuthors, coverUrl },
+  dueAt, loanDays, maxActiveLoans, fulfilsHold: boolean,
+  problems: string[] }   // empty when the issue can go ahead
+```
+
+`ReturnResult`: `{ loan: Loan, fine: Fine | null, damageFine: Fine | null, holdReadyFor: { holdId, memberName } | null }`
 
 ## Holds
 
@@ -172,6 +194,35 @@ Every error returns `{ status, error, message, fieldErrors?: { [field]: message 
 
 `BookDetail` also has `readable` (the app can show the text), `favorite` and `myProgress` (percent, or null).
 
+### Highlights and notes
+
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| GET | `/me/highlights` | signed in | `bookId?` for one book, otherwise your newest 500 → `Highlight[]` |
+| POST | `/me/highlights` | signed in | `{ bookId, startBlock, startChar, endBlock, endChar, quote (up to 5000), note? (up to 5000), color? }` → 201 `Highlight` |
+| PATCH | `/me/highlights/{id}` | owner | `{ note?, color? }` → `Highlight` |
+| DELETE | `/me/highlights/{id}` | owner | 204 |
+
+`Highlight`: `{ id, bookId, title, authors, startBlock, startChar, endBlock, endChar, quote, note, color: "yellow"|"green"|"blue"|"pink", createdAt, updatedAt }`. The colour defaults to yellow.
+
+### Reading challenges
+
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| GET | `/challenges` | signed in | members see current and upcoming challenges and ones that ended in the last 30 days; staff see all (up to 100) → `Challenge[]` |
+| POST | `/challenges` | staff | `{ title (up to 120), description? (up to 1000), goal (1 to 500 books), startsOn, endsOn }` with dates as `YYYY-MM-DD` → 201 `Challenge` |
+| DELETE | `/challenges/{id}` | staff | 204 |
+| PUT / DELETE | `/challenges/{id}/join` | signed in | joins or leaves → `Challenge` |
+
+`Challenge`: `{ id, title, description, goal, startsOn, endsOn, status: "UPCOMING"|"ACTIVE"|"ENDED", members, joined, finished, leaders: [{ name, finished, you }] }` (top 10 leaders)
+
+### Ask a librarian
+
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| GET | `/librarian` | public | `{ enabled, dailyLimit }`. When `enabled` is false the app answers questions by keyword search only. |
+| POST | `/librarian` | signed in | AI answers are not switched on yet: answers 503 "The AI librarian isn't switched on for this library yet." |
+
 ## Admin portal (ADMIN)
 
 | Method | Path | Notes |
@@ -202,13 +253,28 @@ Every error returns `{ status, error, message, fieldErrors?: { [field]: message 
 
 `GET /dashboard` →
 ```
-{ totals: { titles, copies, availableCopies, members, activeLoans, overdueLoans, dueToday,
+{ totals: { titles, copies, availableCopies, titlesOnLoan, members, activeLoans, overdueLoans, dueToday,
             holdsWaiting, holdsReady, outstandingFines },
   loansByDay: [{ date: "2026-12-01", checkouts, returns }]   // last 30 days, oldest first
   popularBooks: [{ bookId, title, authors, coverUrl, loans }] // top 5 by loans, last 90 days
   genreBreakdown: [{ genre, count }],                         // titles per genre
   recentActivity: [{ id, actorName, action, details, createdAt }] } // newest 15
 ```
+
+`GET /dashboard/analytics` takes `from` and `to` (`YYYY-MM-DD`, default the last 30 days, at most a year, ending no later than today) and an optional `genre` →
+```
+{ from, to, genre,
+  summary: { checkouts, returns, holdsPlaced, newMembers },
+  days: [{ date, checkouts, returns, overdue, holdsPlaced }],
+  months: [{ month, checkouts, returns }],
+  popularBooks: [{ bookId, title, authors, coverUrl, loans }],
+  activeMembers: [{ memberId, name, loans }],
+  genres: [{ genre, titles, checkouts }],
+  inventory: [{ status, count }],                              // copies by status
+  holdDemand: [{ bookId, title, authors, coverUrl, waiting, availableCopies }] }
+```
+
+`GET /dashboard/activity` takes `category` = `all` (default) \| `circulation` \| `reservations` \| `members` \| `fines` \| `inventory` and `limit` (1 to 50, default 20) → `[{ id, actorName, action, details, createdAt, entityType, entityId }]`, newest first.
 
 ## Settings
 
