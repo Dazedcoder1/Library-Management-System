@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/Library-Management-System/favicon.svg" />
+    <link rel="manifest" href="/Library-Management-System/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/Library-Management-System/icon-180.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Shelfwise" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#c0222a" />
+    <meta name="description" content="Shelfwise - a modern library management system" />
+    <title>Shelfwise</title>
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('shelfwise.theme') || 'system';
+          var dark = t === 'dark' || (t === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          if (dark) document.documentElement.classList.add('dark');
+        } catch (e) {}
+      })();
+    </script>
+    <script type="module" crossorigin src="/Library-Management-System/assets/index-BYhGVfe7.js"></script>
+    <link rel="stylesheet" crossorigin href="/Library-Management-System/assets/index-C5rhB4Kw.css">
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>
