@@ -111,6 +111,7 @@ describe('answers match what the website expects', () => {
 
     lib.advance(40 * 24 * 3600_000)
     pageOf('Loan', ok(await lib.get('/loans?status=OVERDUE', lib.admin)))
+    ok(await lib.get('/loans/librarians', lib.admin)).forEach((x: unknown) => shaped('LoanLibrarian', x))
     ok(await lib.get('/me/loans', member)).forEach((l: unknown) => shaped('Loan', l))
     ok(await lib.get('/me/holds', member)).forEach((h: unknown) => shaped('Hold', h))
     shaped('MeSummary', ok(await lib.get('/me/summary', member)))

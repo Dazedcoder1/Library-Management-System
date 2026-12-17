@@ -244,7 +244,18 @@ export default function MemberDetailPage() {
         {tab === 'loans' &&
           (active.data ? <LoansTable loans={active.data.content} staffActions emptyTitle="Nothing on loan" /> : <Skeleton className="m-5 h-24" />)}
         {tab === 'history' &&
-          (history.data ? <LoansTable loans={history.data.content} emptyTitle="No past loans" /> : <Skeleton className="m-5 h-24" />)}
+          (history.data ? (
+            <>
+              <LoansTable loans={history.data.content} emptyTitle="No past loans" />
+              <p className="px-5 py-3 text-sm">
+                <Link to={`/circulation?tab=ALL&member=${m.id}`} className="font-medium text-indigo-600 hover:underline dark:text-indigo-400">
+                  Search and filter all of {m.fullName}'s transactions
+                </Link>
+              </p>
+            </>
+          ) : (
+            <Skeleton className="m-5 h-24" />
+          ))}
         {tab === 'holds' && (holds.data ? <HoldsTable holds={holds.data} staffActions emptyTitle="No active holds" /> : <Skeleton className="m-5 h-24" />)}
         {tab === 'fines' &&
           (fines.data ? <FinesTable fines={fines.data.content} staffActions emptyTitle="No fines" /> : <Skeleton className="m-5 h-24" />)}

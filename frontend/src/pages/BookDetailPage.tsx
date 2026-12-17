@@ -2,26 +2,7 @@ import { SaveOfflineButton } from '../components/OfflineBits'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import {
-  ArrowLeft,
-  BookMarked,
-  BookOpenCheck,
-  BookOpenText,
-  Heart,
-  Building2,
-  CalendarDays,
-  ExternalLink,
-  FileText,
-  Globe,
-  Hash,
-  MessageSquareText,
-  Pencil,
-  Plus,
-  RefreshCcw,
-  ShoppingBag,
-  Trash2,
-  Users,
-} from 'lucide-react'
+import { ArrowLeft, BookMarked, BookOpenCheck, BookOpenText, Building2, CalendarDays, ExternalLink, FileText, Globe, Hash, Heart, History, MessageSquareText, Pencil, Plus, RefreshCcw, ShoppingBag, Trash2, Users } from 'lucide-react'
 import { booksApi, holdsApi, readingApi } from '../api/endpoints'
 import type { BookDetail, Copy, CopyStatus, Review } from '../api/types'
 import { ApiError, errorMessage } from '../api/client'
@@ -235,9 +216,16 @@ function CopiesCard({ book }: { book: BookDetail }) {
         title="Copies"
         description={`${book.totalCopies} total · ${book.availableCopies} available`}
         action={
-          <Button size="sm" variant="outline" onClick={() => setAddOpen(true)}>
-            <Plus className="size-4" /> Add copies
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Link to={`/circulation?tab=ALL&book=${book.id}`}>
+              <Button size="sm" variant="ghost">
+                <History className="size-4" /> Loan history
+              </Button>
+            </Link>
+            <Button size="sm" variant="outline" onClick={() => setAddOpen(true)}>
+              <Plus className="size-4" /> Add copies
+            </Button>
+          </div>
         }
       />
       {book.copies.length === 0 ? (
