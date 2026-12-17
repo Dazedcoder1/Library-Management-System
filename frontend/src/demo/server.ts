@@ -359,16 +359,36 @@ function borrowProblem(member: UserE): string | null {
   return null
 }
 
+/** Every reason a loan can't be renewed right now, in the order the desk explains them (same rules as the server). */
+function renewProblems(l: LoanE): string[] {
+  if (l.status !== 'ACTIVE') return ['This loan has already ended.']
+  const s = db().settings
+  const problems: string[] = []
+  if (l.dueAt < Date.now()) problems.push("Overdue books can't be renewed. Please return it.")
+  if (l.renewals >= s.maxRenewals) {
+    problems.push(s.maxRenewals === 0 ? "This library doesn't allow renewals." : `This book has been renewed the most times allowed (${s.maxRenewals}).`)
+  }
+  const waiting = othersWaiting(l)
+  if (waiting > 0) {
+    problems.push(waiting === 1 ? "Someone is waiting for this book, so it can't be renewed." : `${waiting} people are waiting for this book, so it can't be renewed.`)
+  }
+  const block = borrowProblem(userById(l.memberId)!)
+  if (block) problems.push(block)
+  return problems
+}
+
+/** Members other than the borrower waiting for this loan's book; the borrower's own hold doesn't stop a renewal. */
+function othersWaiting(l: LoanE) {
+  const bookId = copyById(l.copyId)!.bookId
+  return db().holds.filter((h) => h.bookId === bookId && h.status === 'WAITING' && h.memberId !== l.memberId).length
+}
+
 function checkCanBorrow(member: UserE) {
   const problem = borrowProblem(member)
   if (problem) throw conflict(problem)
 }
 
 const ACTIVE_HOLD = ['WAITING', 'READY']
-
-function waitingFor(bookId: number) {
-  return db().holds.some((h) => h.bookId === bookId && h.status === 'WAITING')
-}
 
 function makeReady(h: HoldE, copy: CopyE) {
   const s = db().settings
@@ -447,6 +467,7 @@ function loanDto(l: LoanE) {
   const active = l.status === 'ACTIVE'
   const overdue = active && l.dueAt < now
   const end = active ? now : (l.returnedAt ?? now)
+  const renewBlock = active ? (renewProblems(l)[0] ?? null) : null
   return {
     id: l.id, bookId: book.id, bookTitle: book.title, bookAuthors: book.authors, coverUrl: book.coverUrl,
     copyId: copy.id, barcode: copy.barcode, memberId: m.id, memberName: m.fullName, memberCard: m.cardNumber,
@@ -454,7 +475,8 @@ function loanDto(l: LoanE) {
     maxRenewals: s.maxRenewals, status: l.status, overdue,
     daysOverdue: l.status === 'LOST' ? 0 : daysOverdue(l.dueAt, end),
     accruedFine: active ? overdueFine(l.dueAt, now) : 0,
-    canRenew: active && !overdue && l.renewals < s.maxRenewals && !waitingFor(book.id),
+    canRenew: active && renewBlock === null,
+    renewBlockedReason: renewBlock,
     issuedByName: l.issuedBy ? (userById(l.issuedBy)?.fullName ?? null) : null,
     returnedByName: l.returnedBy ? (userById(l.returnedBy)?.fullName ?? null) : null,
     returnCondition: l.returnCondition ?? null,
@@ -1510,6 +1532,22 @@ const requireLoan = (id: number) => {
   if (!l) throw notFound('Loan')
   return l
 }
+on('GET', '/loans/:id/renewal', (ctx, id) => {
+  const v = requireViewer(ctx)
+  const s = db().settings
+  const loan = requireLoan(id)
+  if (!isStaff(v) && loan.memberId !== v.id) throw notFound('Loan')
+  const problems = renewProblems(loan)
+  return {
+    loan: loanDto(loan),
+    eligible: problems.length === 0,
+    problems,
+    newDueAt: loan.status === 'ACTIVE' ? iso(loan.dueAt + s.renewalDays * DAY) : null,
+    renewalDays: s.renewalDays,
+    renewalsLeft: Math.max(0, s.maxRenewals - loan.renewals),
+    waitingHolds: othersWaiting(loan),
+  }
+})
 on('POST', '/loans/:id/renew', (ctx, id) => {
   const v = requireViewer(ctx)
   const s = db().settings
@@ -1517,11 +1555,8 @@ on('POST', '/loans/:id/renew', (ctx, id) => {
   const own = loan.memberId === v.id
   if (!isStaff(v) && !own) throw notFound('Loan')
   const book = bookById(copyById(loan.copyId)!.bookId)!
-  if (loan.status !== 'ACTIVE') throw conflict('This loan has already ended.')
-  if (loan.dueAt < Date.now()) throw conflict("Overdue books can't be renewed. Please return it.")
-  if (loan.renewals >= s.maxRenewals) throw conflict(`This book has been renewed the most times allowed (${s.maxRenewals}).`)
-  if (waitingFor(book.id)) throw conflict("Someone is waiting for this book, so it can't be renewed.")
-  checkCanBorrow(userById(loan.memberId)!)
+  const problems = renewProblems(loan)
+  if (problems.length > 0) throw conflict(problems[0])
   const oldDueAt = loan.dueAt
   loan.dueAt += s.renewalDays * DAY
   loan.renewalLog = [...(loan.renewalLog ?? []), { at: Date.now(), by: v.id, oldDueAt, newDueAt: loan.dueAt }]
@@ -1541,7 +1576,7 @@ on('GET', '/loans/:id', (ctx, id) => {
   return {
     ...loanDto(loan),
     renewalHistory: (loan.renewalLog ?? []).map((r) => ({
-      renewedAt: iso(r.at), renewedByName: r.by ? (userById(r.by)?.fullName ?? null) : null, oldDueAt: iso(r.oldDueAt), newDueAt: iso(r.newDueAt),
+      renewedAt: iso(r.at), renewedByName: r.by ? (userById(r.by)?.fullName ?? null) : null, byMember: r.by === loan.memberId, oldDueAt: iso(r.oldDueAt), newDueAt: iso(r.newDueAt),
     })),
     fines: db().fines.filter((f) => f.loanId === loan.id).sort((a, b) => a.createdAt - b.createdAt || a.id - b.id).map(fineDto),
   }

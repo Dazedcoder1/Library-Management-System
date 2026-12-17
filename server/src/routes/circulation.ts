@@ -7,7 +7,7 @@ import type { AppEnv } from '../http'
 import { deps, readJson, signedIn, staff } from '../http'
 import {
   FINE_SELECT, HOLD_SELECT, LOAN_SELECT, USER_SELECT, borrowProblem, checkCanBorrow, daysOverdue, fineById, fineDto, holdById, holdDto,
-  loadSettings, loanById, loanDto, money, notify, overdueFine, page, readyIfFree, record, releaseCopy, unpaidTotal, fromCents, type Settings,
+  loadSettings, loanById, loanDto, money, renewProblems, notify, overdueFine, page, readyIfFree, record, releaseCopy, unpaidTotal, fromCents, type Settings,
 } from '../model'
 import { plusDays } from '../time'
 import { Check, blankToNull, clamp, idParam, intParam } from '../validate'
@@ -328,10 +328,32 @@ export function circulationRoutes(app: Hono<AppEnv>) {
       renewalHistory: renewals.map((x) => ({
         renewedAt: x.renewed_at,
         renewedByName: x.renewed_by_name ?? null,
+        byMember: x.renewed_by === r.member_id,
         oldDueAt: x.old_due_at,
         newDueAt: x.new_due_at,
       })),
       fines: fines.map(fineDto),
+    })
+  })
+
+  /** Whether a loan can be renewed, every reason it can't, and the due date a renewal would give. Changes nothing. */
+  app.get('/api/loans/:id/renewal', async (c) => {
+    const actor = signedIn(c)
+    const { db, now } = deps(c)
+    const id = idParam(c.req.param('id'))
+    const r = await one(db, `${LOAN_SELECT} where l.id = $1`, [id])
+    if (!r || (!isStaff(actor) && r.member_id !== actor.id)) throw notFound('Loan')
+    const s = await loadSettings(db)
+    const at = now()
+    const problems = renewProblems(r, s, at)
+    return c.json({
+      loan: loanDto(r, s, at),
+      eligible: problems.length === 0,
+      problems,
+      newDueAt: r.status === 'ACTIVE' ? plusDays(r.due_at, s.renewalDays) : null,
+      renewalDays: s.renewalDays,
+      renewalsLeft: Math.max(0, s.maxRenewals - r.renewals),
+      waitingHolds: Number(r.waiting_holds),
     })
   })
 
@@ -340,27 +362,20 @@ export function circulationRoutes(app: Hono<AppEnv>) {
     const { db, now } = deps(c)
     const id = idParam(c.req.param('id'))
     const loan = await db.tx(async (tx) => {
-      const l = await one(tx,
-        `select l.*, c.book_id, b.title from loans l join copies c on c.id = l.copy_id join books b on b.id = c.book_id
-         where l.id = $1 for update of l`, [id])
-      if (!l) throw notFound('Loan')
-      const own = l.member_id === actor.id
+      const r = await one(tx, `${LOAN_SELECT} where l.id = $1 for update of l`, [id])
+      if (!r) throw notFound('Loan')
+      const own = r.member_id === actor.id
       if (!isStaff(actor) && !own) throw notFound('Loan')
       const s = await loadSettings(tx)
       const at = now()
-      if (l.status !== 'ACTIVE') throw conflict('This loan has already ended.')
-      if (at.getTime() > l.due_at.getTime()) throw conflict("Overdue books can't be renewed. Please return it.")
-      if (l.renewals >= s.maxRenewals) throw conflict(`This book has been renewed the most times allowed (${s.maxRenewals}).`)
-      if ((await count(tx, "select count(*) as n from holds where book_id = $1 and status = 'WAITING'", [l.book_id])) > 0) {
-        throw conflict("Someone is waiting for this book, so it can't be renewed.")
-      }
-      const member = (await one<User>(tx, 'select * from users where id = $1', [l.member_id]))!
-      await checkCanBorrow(tx, member, s)
-      const newDue = plusDays(l.due_at, s.renewalDays)
+      const problems = renewProblems(r, s, at)
+      if (problems.length > 0) throw conflict(problems[0])
+      const newDue = plusDays(r.due_at, s.renewalDays)
       await tx.query('update loans set due_at = $2, renewals = renewals + 1, due_soon_notified = false where id = $1', [id, newDue])
       await tx.query('insert into loan_renewals (loan_id, renewed_by, renewed_at, old_due_at, new_due_at) values ($1, $2, $3, $4, $5)',
-        [id, actor.id, at, l.due_at, newDue])
-      await record(tx, actor, 'RENEW', own ? `renewed ${l.title}` : `renewed ${l.title} for ${member.full_name}`, at, { type: 'BOOK', id: l.book_id })
+        [id, actor.id, at, r.due_at, newDue])
+      await record(tx, actor, 'RENEW', own ? `renewed ${r.book_title}` : `renewed ${r.book_title} for ${r.member_name}`, at,
+        { type: 'BOOK', id: r.book_id })
       return loanById(tx, id, s, at)
     })
     return c.json(loan)

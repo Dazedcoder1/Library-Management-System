@@ -76,6 +76,34 @@ describe('demo server', () => {
     expect(taken.body.message).toContain('hold shelf for Kabir')
   })
 
+  it('previews a renewal with every reason it is refused, as the server does', async () => {
+    const admin = await login('admin@library.local', 'admin123')
+    const reg = await call('POST', '/auth/register', undefined, { fullName: 'Asha', email: 'asha@test.local', password: 'password1' })
+    const other = await call('POST', '/auth/register', undefined, { fullName: 'Kabir', email: 'kabir@test.local', password: 'password1' })
+    const book = await call('POST', '/books', admin, { title: 'Renew Book', authors: 'Someone', copies: 1 })
+    const loan = await call('POST', '/loans/checkout', admin, { cardNumber: reg.body.user.cardNumber, barcode: book.body.copies[0].barcode })
+
+    const ok = await call('GET', `/loans/${loan.body.id}/renewal`, reg.body.token)
+    expect(ok.body).toMatchObject({ eligible: true, problems: [], renewalsLeft: 2, waitingHolds: 0 })
+    expect(Date.parse(ok.body.newDueAt) - Date.parse(loan.body.dueAt)).toBe(ok.body.renewalDays * 24 * 3600_000)
+    expect((await call('GET', `/loans/${loan.body.id}/renewal`, other.body.token)).status).toBe(404)
+
+    expect((await call('POST', `/loans/${loan.body.id}/renew`, admin)).status).toBe(200)
+    await call('POST', '/holds', other.body.token, { bookId: book.body.id })
+    await call('POST', '/fines', admin, { memberId: reg.body.user.id, amount: 100, reason: 'OTHER' })
+    const blocked = await call('GET', `/loans/${loan.body.id}/renewal`, reg.body.token)
+    expect(blocked.body.eligible).toBe(false)
+    expect(blocked.body.waitingHolds).toBe(1)
+    expect(blocked.body.problems).toHaveLength(2)
+    expect(blocked.body.problems[0]).toContain('waiting')
+    expect(blocked.body.problems[1]).toContain('unpaid fines')
+    expect(blocked.body.loan).toMatchObject({ canRenew: false, renewBlockedReason: blocked.body.problems[0] })
+    expect((await call('POST', `/loans/${loan.body.id}/renew`, reg.body.token)).body.message).toBe(blocked.body.problems[0])
+
+    const detail = await call('GET', `/loans/${loan.body.id}`, admin)
+    expect(detail.body.renewalHistory[0]).toMatchObject({ renewedByName: 'Library Admin', byMember: false })
+  })
+
   it('previews issues and returns at the desk, keeps who did what, and takes damaged copies off the shelf', async () => {
     const admin = await login('admin@library.local', 'admin123')
     const reg = await call('POST', '/auth/register', undefined, { fullName: 'Asha', email: 'asha@test.local', password: 'password1' })
@@ -112,7 +140,7 @@ describe('demo server', () => {
 
     const detail = await call('GET', `/loans/${loan.body.id}`, reg.body.token)
     expect(detail.body.renewalHistory).toHaveLength(1)
-    expect(detail.body.renewalHistory[0].renewedByName).toBe('Asha')
+    expect(detail.body.renewalHistory[0]).toMatchObject({ renewedByName: 'Asha', byMember: true })
     expect(detail.body.fines).toHaveLength(1)
     const ref = `TX-${String(loan.body.id).padStart(6, '0')}`
     const found = await call('GET', `/loans?status=ALL&q=${ref}`, admin)
