@@ -15,7 +15,10 @@ import type {
   FineReason,
   Hold,
   ImportResult,
+  CheckoutPreview,
   Loan,
+  LoanDetail,
+  ReturnPreview,
   MeSummary,
   Page,
   ReturnResult,
@@ -128,14 +131,26 @@ export const usersApi = {
 
 export type LoanFilter = 'ACTIVE' | 'OVERDUE' | 'RETURNED' | 'LOST' | 'ALL'
 
+export interface ReturnDetails {
+  condition?: 'GOOD' | 'DAMAGED'
+  damageCharge?: number
+  note?: string
+}
+
+export type LoanSort = 'due' | 'checkedOut' | 'returned' | 'title' | 'member'
+
 export const loansApi = {
-  list: (query: { status?: LoanFilter; memberId?: number; q?: string; page?: number; size?: number }) =>
+  list: (query: { status?: LoanFilter; memberId?: number; q?: string; page?: number; size?: number; sort?: LoanSort; dir?: 'asc' | 'desc' }) =>
     http.get<Page<Loan>>('/loans', query),
+  get: (id: number) => http.get<LoanDetail>(`/loans/${id}`),
+  previewCheckout: (body: { memberId?: number; cardNumber?: string; barcode: string }) =>
+    http.post<CheckoutPreview>('/loans/checkout/preview', body),
   checkout: (body: { memberId?: number; cardNumber?: string; barcode: string }) =>
     http.post<Loan>('/loans/checkout', body),
   renew: (id: number) => http.post<Loan>(`/loans/${id}/renew`),
-  returnLoan: (id: number) => http.post<ReturnResult>(`/loans/${id}/return`),
-  returnByBarcode: (barcode: string) => http.post<ReturnResult>('/loans/return', { barcode }),
+  returnLoan: (id: number, details?: ReturnDetails) => http.post<ReturnResult>(`/loans/${id}/return`, details),
+  previewReturn: (barcode: string) => http.post<ReturnPreview>('/loans/return/preview', { barcode }),
+  returnByBarcode: (barcode: string, details?: ReturnDetails) => http.post<ReturnResult>('/loans/return', { barcode, ...details }),
   markLost: (id: number) => http.post<Loan>(`/loans/${id}/lost`),
 }
 

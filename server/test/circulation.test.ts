@@ -79,7 +79,14 @@ describe('lending', () => {
 
     const fine = ok(await lib.get(`/fines?memberId=${a.id}`, lib.admin)).content[0]
     ok(await lib.post(`/fines/${fine.id}/waive`, lib.admin, { note: 'First time' }))
-    for (let i = 0; i < 5; i++) ok(await lib.post('/loans/checkout', lib.admin, { cardNumber: a.card, barcode: barcode(book, i) }), 201)
+    // One copy of a title at a time, so the limit is reached with five different titles.
+    ok(await lib.post('/loans/checkout', lib.admin, { cardNumber: a.card, barcode: barcode(book, 0) }), 201)
+    expect(ok(await lib.post('/loans/checkout', lib.admin, { cardNumber: a.card, barcode: barcode(book, 1) }), 409).message)
+      .toContain('already has a copy of this book')
+    for (let i = 0; i < 4; i++) {
+      const other = await lib.newBook(`Volume ${i}`, 'Robert C. Martin', 'Technology', 1)
+      ok(await lib.post('/loans/checkout', lib.admin, { cardNumber: a.card, barcode: barcode(other, 0) }), 201)
+    }
     expect(ok(await lib.post('/loans/checkout', lib.admin, { cardNumber: a.card, barcode: barcode(book, 5) }), 409).message).toContain('most allowed')
   })
 
@@ -136,6 +143,103 @@ describe('lending', () => {
     expect(d.loansByDay[29].checkouts).toBe(1)
     expect(d.popularBooks[0].title).toBe('Deep Work')
     expect(d.recentActivity[0].details).toBe('checked out Deep Work to Asha')
+  })
+})
+
+describe('the circulation desk', () => {
+  const lib = library()
+
+  it('previews an issue with every problem, then records who issued it', async () => {
+    const book = await lib.newBook('Middlemarch', 'George Eliot', 'Fiction', 2)
+    const m = await lib.newMember('Kavya')
+    const preview = ok(await lib.post('/loans/checkout/preview', lib.admin, { cardNumber: m.card, barcode: barcode(book, 0) }))
+    expect(preview.problems).toEqual([])
+    expect(preview.member).toMatchObject({ id: m.id, fullName: 'Kavya', activeLoans: 0, outstandingFines: 0 })
+    expect(preview.copy).toMatchObject({ barcode: barcode(book, 0), status: 'AVAILABLE', bookTitle: 'Middlemarch' })
+    expect(preview.dueAt).toBe('2026-03-16T09:00:00.000Z')
+    expect(preview.fulfilsHold).toBe(false)
+    // Nothing changed.
+    expect(ok(await lib.get(`/books/${book.id}`)).availableCopies).toBe(2)
+
+    const loan = ok(await lib.post('/loans/checkout', lib.admin, { memberId: m.id, barcode: barcode(book, 0) }), 201)
+    expect(loan.issuedByName).toBe('Admin')
+    expect(loan.returnedByName).toBeNull()
+
+    ok(await lib.post('/fines', lib.admin, { memberId: m.id, amount: 100, reason: 'OTHER' }), 201)
+    const blocked = ok(await lib.post('/loans/checkout/preview', lib.admin, { memberId: m.id, barcode: barcode(book, 0) }))
+    expect(blocked.problems).toHaveLength(2)
+    expect(blocked.problems[0]).toContain('unpaid fines')
+    expect(blocked.problems[1]).toContain('already on loan')
+    expect(ok(await lib.post('/loans/checkout/preview', lib.admin, { memberId: m.id, barcode: 'NOPE-1' }), 404).message)
+      .toBe('No copy has this barcode.')
+    const member = ok(await lib.post('/loans/checkout/preview', m.token, { memberId: m.id, barcode: barcode(book, 1) }), 403)
+    expect(member.message).toBeTruthy()
+  })
+
+  it('previews a late return with the fee worked out, and keeps renewal history', async () => {
+    const book = await lib.newBook('Emma', 'Jane Austen', 'Fiction', 1)
+    const m = await lib.newMember('Rohan')
+    const waiting = await lib.newMember('Sara')
+    const loan = ok(await lib.post('/loans/checkout', lib.admin, { memberId: m.id, barcode: barcode(book, 0) }), 201)
+    ok(await lib.post(`/loans/${loan.id}/renew`, m.token))
+    ok(await lib.post('/holds', waiting.token, { bookId: book.id }), 201)
+
+    lib.advance(30 * DAY)
+    const preview = ok(await lib.post('/loans/return/preview', lib.admin, { barcode: barcode(book, 0) }))
+    expect(preview.loan.id).toBe(loan.id)
+    expect(preview.daysLate).toBe(2)
+    expect(preview.overdueFine).toBe(10)
+    expect(preview.nextInLine).toBe('Sara')
+    expect(ok(await lib.get(`/loans/${loan.id}`, lib.admin)).status).toBe('ACTIVE')
+
+    const result = ok(await lib.post('/loans/return', lib.admin, { barcode: barcode(book, 0) }))
+    expect(result.fine.amount).toBe(preview.overdueFine)
+    expect(result.damageFine).toBeNull()
+    expect(result.loan.returnedByName).toBe('Admin')
+    expect(result.loan.returnCondition).toBe('GOOD')
+
+    const detail = ok(await lib.get(`/loans/${loan.id}`, m.token))
+    expect(detail.renewalHistory).toHaveLength(1)
+    expect(detail.renewalHistory[0]).toMatchObject({
+      renewedByName: 'Rohan', oldDueAt: '2026-03-16T09:00:00.000Z', newDueAt: '2026-03-30T09:00:00.000Z',
+    })
+    expect(detail.fines).toHaveLength(1)
+    ok(await lib.get(`/loans/${loan.id}`, waiting.token), 404)
+
+    expect(ok(await lib.post('/loans/return/preview', lib.admin, { barcode: barcode(book, 0) }), 409).message).toBe("This copy isn't on loan.")
+    expect(ok(await lib.post('/loans/return', lib.admin, { barcode: barcode(book, 0) }), 409).message).toBe("This copy isn't on loan.")
+  })
+
+  it('takes a damaged copy off the shelf and charges what the desk entered', async () => {
+    const book = await lib.newBook('Ulysses', 'James Joyce', 'Fiction', 1)
+    const m = await lib.newMember('Neel')
+    const waiting = await lib.newMember('Asha')
+    const loan = ok(await lib.post('/loans/checkout', lib.admin, { memberId: m.id, barcode: barcode(book, 0) }), 201)
+    ok(await lib.post('/holds', waiting.token, { bookId: book.id }), 201)
+    ok(await lib.post(`/loans/${loan.id}/return`, lib.admin, { condition: 'GOOD', damageCharge: 5 }), 400)
+
+    const result = ok(await lib.post(`/loans/${loan.id}/return`, lib.admin, { condition: 'DAMAGED', damageCharge: 12.5, note: 'Water damage' }))
+    expect(result.loan.returnCondition).toBe('DAMAGED')
+    expect(result.damageFine).toMatchObject({ amount: 12.5, reason: 'DAMAGE', note: 'Water damage' })
+    expect(result.holdReadyFor).toBeNull()
+    const detail = ok(await lib.get(`/books/${book.id}`))
+    expect(detail.copies[0].status).toBe('DAMAGED')
+    expect(ok(await lib.get('/me/holds', waiting.token))[0].status).toBe('WAITING')
+  })
+
+  it('finds loans by receipt reference and sorts the history', async () => {
+    const a = await lib.newBook('Beloved', 'Toni Morrison', 'Fiction', 1)
+    const b = await lib.newBook('Atonement', 'Ian McEwan', 'Fiction', 1)
+    const m = await lib.newMember('Meera')
+    const first = ok(await lib.post('/loans/checkout', lib.admin, { memberId: m.id, barcode: barcode(a, 0) }), 201)
+    ok(await lib.post('/loans/checkout', lib.admin, { memberId: m.id, barcode: barcode(b, 0) }), 201)
+    const ref = `TX-${String(first.id).padStart(6, '0')}`
+    const found = ok(await lib.get(`/loans?status=ALL&q=${ref}`, lib.admin))
+    expect(found.content.map((l: { id: number }) => l.id)).toEqual([first.id])
+    const byTitle = ok(await lib.get('/loans?status=ALL&sort=title&dir=asc', lib.admin))
+    expect(byTitle.content.map((l: { bookTitle: string }) => l.bookTitle)).toEqual(['Atonement', 'Beloved'])
+    const byTitleDesc = ok(await lib.get('/loans?status=ALL&sort=title&dir=desc', lib.admin))
+    expect(byTitleDesc.content[0].bookTitle).toBe('Beloved')
   })
 })
 

@@ -7,6 +7,7 @@ import { useToast } from '../hooks/toast'
 import { useMoney } from '../hooks/settings'
 import { daysUntil, formatDate, formatRelative } from '../lib/format'
 import { BookCover } from './BookCover'
+import { txRef } from './Receipt'
 import { ConfirmButton } from './ConfirmButton'
 import { LoanStatusBadge } from './StatusBadge'
 import { Button, EmptyState, Table, Td, Th } from './ui'
@@ -21,9 +22,11 @@ interface LoansTableProps {
   allowRenew?: boolean
   emptyTitle?: string
   onReturned?: (result: ReturnResult) => void
+  /** Opens the full transaction (staff views); shows each loan's reference and librarian. */
+  onOpen?: (loan: Loan) => void
 }
 
-export function LoansTable({ loans, showMember, staffActions, allowRenew = true, emptyTitle = 'No loans', onReturned }: LoansTableProps) {
+export function LoansTable({ loans, showMember, staffActions, allowRenew = true, emptyTitle = 'No loans', onReturned, onOpen }: LoansTableProps) {
   const toast = useToast()
   const money = useMoney()
   const qc = useQueryClient()
@@ -63,6 +66,7 @@ export function LoansTable({ loans, showMember, staffActions, allowRenew = true,
           <Th>Book</Th>
           {showMember && <Th className="hidden md:table-cell">Member</Th>}
           <Th className="hidden sm:table-cell">Checked out</Th>
+          {onOpen && <Th className="hidden xl:table-cell">Librarian</Th>}
           <Th>Due</Th>
           <Th>Status</Th>
           <Th className="text-right">
@@ -85,6 +89,16 @@ export function LoansTable({ loans, showMember, staffActions, allowRenew = true,
                     <span className="block truncate font-mono text-[11px] text-slate-400">{l.barcode}</span>
                   </span>
                 </Link>
+                {onOpen && (
+                  <button
+                    type="button"
+                    onClick={() => onOpen(l)}
+                    className="mt-1 font-mono text-[11px] text-indigo-600 underline-offset-2 hover:underline dark:text-indigo-400"
+                    aria-label={`Open transaction ${txRef(l.id)}`}
+                  >
+                    {txRef(l.id)}
+                  </button>
+                )}
               </Td>
               {showMember && (
                 <Td className="hidden md:table-cell">
@@ -95,6 +109,12 @@ export function LoansTable({ loans, showMember, staffActions, allowRenew = true,
                 </Td>
               )}
               <Td className="hidden whitespace-nowrap sm:table-cell">{formatDate(l.checkedOutAt)}</Td>
+              {onOpen && (
+                <Td className="hidden text-xs xl:table-cell">
+                  <span className="block">{l.issuedByName ?? '—'}</span>
+                  {l.returnedByName && <span className="block text-slate-400">In: {l.returnedByName}</span>}
+                </Td>
+              )}
               <Td className="whitespace-nowrap">
                 {l.status === 'RETURNED' ? (
                   <span className="text-slate-500">Returned {formatDate(l.returnedAt)}</span>

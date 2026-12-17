@@ -8,17 +8,18 @@ const day = (a: any, date: string) => a.days.find((d: any) => d.date === date) /
 describe('staff overview analytics', () => {
   const lib = library()
 
-  /** Riya borrows both copies of Dune and one of Emma, Asha waits for Dune, Emma comes back, then Dune runs late. */
+  /** Riya and Asha each borrow a copy of Dune, Riya borrows Emma, Kabir waits for Dune, Emma comes back, then Dune runs late. */
   async function story() {
     const dune = await lib.newBook('Dune', 'Frank Herbert', 'Science Fiction', 2)
     const emma = await lib.newBook('Emma', 'Jane Austen', 'Classics', 1)
     const riya = await lib.newMember('Riya')
     const asha = await lib.newMember('Asha')
+    const kabir = await lib.newMember('Kabir')
     ok(await lib.post('/loans/checkout', lib.admin, { cardNumber: riya.card, barcode: barcode(dune, 0) }), 201) // 2 Mar
-    ok(await lib.post('/loans/checkout', lib.admin, { cardNumber: riya.card, barcode: barcode(dune, 1) }), 201)
+    ok(await lib.post('/loans/checkout', lib.admin, { cardNumber: asha.card, barcode: barcode(dune, 1) }), 201)
     lib.advance(DAY) // 3 Mar
     ok(await lib.post('/loans/checkout', lib.admin, { cardNumber: riya.card, barcode: barcode(emma, 0) }), 201)
-    ok(await lib.post('/holds', asha.token, { bookId: dune.id }), 201)
+    ok(await lib.post('/holds', kabir.token, { bookId: dune.id }), 201)
     lib.advance(DAY) // 4 Mar
     ok(await lib.post('/loans/return', lib.admin, { barcode: barcode(emma, 0) }))
     lib.advance(14 * DAY) // 18 Mar; Dune was due on 16 Mar
@@ -26,7 +27,7 @@ describe('staff overview analytics', () => {
   }
 
   it('counts each day, each month and the overdue loans at the end of each day', async () => {
-    const { dune, emma, riya } = await story()
+    const { dune, emma, riya, asha } = await story()
     const a = ok(await lib.get('/dashboard/analytics', lib.admin))
     expect(a.from).toBe('2026-02-17')
     expect(a.to).toBe('2026-03-18')
@@ -38,12 +39,12 @@ describe('staff overview analytics', () => {
     expect(day(a, '2026-03-15').overdue).toBe(0)
     expect(day(a, '2026-03-16').overdue).toBe(2)
     expect(day(a, '2026-03-18').overdue).toBe(2)
-    expect(a.summary).toEqual({ checkouts: 3, returns: 1, holdsPlaced: 1, newMembers: 2 })
+    expect(a.summary).toEqual({ checkouts: 3, returns: 1, holdsPlaced: 1, newMembers: 3 })
     expect(a.months).toHaveLength(12)
     expect(a.months[0].month).toBe('2025-04')
     expect(a.months[11]).toEqual({ month: '2026-03', checkouts: 3, returns: 1 })
     expect(a.popularBooks.map((b: any) => [b.bookId, b.loans])).toEqual([[dune.id, 2], [emma.id, 1]]) // eslint-disable-line @typescript-eslint/no-explicit-any
-    expect(a.activeMembers).toEqual([{ memberId: riya.id, name: 'Riya', loans: 3 }])
+    expect(a.activeMembers).toEqual([{ memberId: riya.id, name: 'Riya', loans: 2 }, { memberId: asha.id, name: 'Asha', loans: 1 }])
     expect(a.inventory).toEqual([
       { status: 'AVAILABLE', count: 1 }, { status: 'ON_LOAN', count: 2 }, { status: 'ON_HOLD_SHELF', count: 0 },
       { status: 'DAMAGED', count: 0 }, { status: 'LOST', count: 0 }, { status: 'WITHDRAWN', count: 0 },
@@ -62,7 +63,7 @@ describe('staff overview analytics', () => {
     const { emma } = await story()
     const a = ok(await lib.get('/dashboard/analytics?genre=Classics', lib.admin))
     expect(a.genre).toBe('Classics')
-    expect(a.summary).toEqual({ checkouts: 1, returns: 1, holdsPlaced: 0, newMembers: 2 })
+    expect(a.summary).toEqual({ checkouts: 1, returns: 1, holdsPlaced: 0, newMembers: 3 })
     expect(day(a, '2026-03-18').overdue).toBe(0)
     expect(a.popularBooks.map((b: any) => b.bookId)).toEqual([emma.id]) // eslint-disable-line @typescript-eslint/no-explicit-any
     expect(a.holdDemand).toEqual([])

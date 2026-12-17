@@ -6,8 +6,8 @@ import { badRequest, conflict, forbidden, notFound, notFoundMsg } from '../error
 import type { AppEnv } from '../http'
 import { deps, readJson, signedIn, staff } from '../http'
 import {
-  FINE_SELECT, HOLD_SELECT, LOAN_SELECT, checkCanBorrow, daysOverdue, fineById, fineDto, holdById, holdDto, loadSettings,
-  loanById, loanDto, money, notify, overdueFine, page, readyIfFree, record, releaseCopy, unpaidTotal, fromCents, type Settings,
+  FINE_SELECT, HOLD_SELECT, LOAN_SELECT, USER_SELECT, borrowProblem, checkCanBorrow, daysOverdue, fineById, fineDto, holdById, holdDto,
+  loadSettings, loanById, loanDto, money, notify, overdueFine, page, readyIfFree, record, releaseCopy, unpaidTotal, fromCents, type Settings,
 } from '../model'
 import { plusDays } from '../time'
 import { Check, blankToNull, clamp, idParam, intParam } from '../validate'
@@ -19,30 +19,54 @@ async function lockUser(db: Db, id: number) {
   return one<User>(db, 'select * from users where id = $1 for update', [id])
 }
 
-/** Lends a copy to a member, following the same rules as the desk always has. Returns the new loan's id. */
-async function lend(db: Db, member: User, copyId: number, actor: User, s: Settings, now: Date): Promise<number> {
-  await checkCanBorrow(db, member, s)
-  const active = await count(db, "select count(*) as n from loans where member_id = $1 and status = 'ACTIVE'", [member.id])
-  if (active >= s.maxActiveLoans) throw conflict(`${member.full_name} already has ${active} books out, the most allowed.`)
-  const copy = (await one(db, 'select c.*, b.title from copies c join books b on b.id = c.book_id where c.id = $1 for update', [copyId]))!
-  const memberHold = await one(db,
-    "select * from holds where book_id = $1 and member_id = $2 and status in ('WAITING', 'READY') order by id limit 1 for update",
-    [copy.book_id, member.id])
+type CopyRow = { id: number; book_id: number; status: string; title: string; barcode: string }
+
+/** Why this copy can't go to this member, judged by the copy alone, or null when it can. */
+async function copyProblem(db: Db, member: User, copy: CopyRow): Promise<string | null> {
   switch (copy.status) {
     case 'AVAILABLE':
-      break
+      return null
     case 'ON_HOLD_SHELF': {
       const reserved = await one(db,
         "select h.member_id, u.full_name from holds h join users u on u.id = h.member_id where h.copy_id = $1 and h.status = 'READY' limit 1",
         [copy.id])
-      if (reserved && reserved.member_id !== member.id) throw conflict(`This copy is on the hold shelf for ${reserved.full_name}.`)
-      break
+      return reserved && reserved.member_id !== member.id ? `This copy is on the hold shelf for ${reserved.full_name}.` : null
     }
     case 'ON_LOAN':
-      throw conflict('This copy is already on loan. Return it first.')
+      return 'This copy is already on loan. Return it first.'
     default:
-      throw conflict(`This copy is marked ${String(copy.status).toLowerCase().replace(/_/g, ' ')} and can't be lent.`)
+      return `This copy is marked ${String(copy.status).toLowerCase().replace(/_/g, ' ')} and can't be lent.`
   }
+}
+
+/**
+ * Every reason this member can't take this copy right now, in the order the desk has always checked them. The
+ * issue preview shows them all; lending stops at the first.
+ */
+async function lendProblems(db: Db, member: User, copy: CopyRow, s: Settings): Promise<string[]> {
+  const problems: string[] = []
+  const borrow = await borrowProblem(db, member, s)
+  if (borrow !== null) problems.push(borrow)
+  const active = await count(db, "select count(*) as n from loans where member_id = $1 and status = 'ACTIVE'", [member.id])
+  if (active >= s.maxActiveLoans) problems.push(`${member.full_name} already has ${active} books out, the most allowed.`)
+  const byCopy = await copyProblem(db, member, copy)
+  if (byCopy !== null) problems.push(byCopy)
+  else if ((await count(db,
+    "select count(*) as n from loans l join copies c on c.id = l.copy_id where c.book_id = $1 and l.member_id = $2 and l.status = 'ACTIVE'",
+    [copy.book_id, member.id])) > 0) {
+    problems.push(`${member.full_name} already has a copy of this book on loan.`)
+  }
+  return problems
+}
+
+/** Lends a copy to a member, following the same rules as the desk always has. Returns the new loan's id. */
+async function lend(db: Db, member: User, copyId: number, actor: User, s: Settings, now: Date): Promise<number> {
+  const copy = (await one<CopyRow>(db, 'select c.*, b.title from copies c join books b on b.id = c.book_id where c.id = $1 for update', [copyId]))!
+  const problems = await lendProblems(db, member, copy, s)
+  if (problems.length > 0) throw conflict(problems[0])
+  const memberHold = await one(db,
+    "select * from holds where book_id = $1 and member_id = $2 and status in ('WAITING', 'READY') order by id limit 1 for update",
+    [copy.book_id, member.id])
   // Fulfil the member's own hold on this book; if they took a different copy than the reserved one,
   // the reserved copy goes on to the next person in line.
   if (memberHold) {
@@ -53,9 +77,9 @@ async function lend(db: Db, member: User, copyId: number, actor: User, s: Settin
     }
   }
   const loan = await one<{ id: number }>(db,
-    `insert into loans (copy_id, member_id, checked_out_at, due_at, status, renewals)
-     values ($1, $2, $3, $4, 'ACTIVE', 0) returning id`,
-    [copy.id, member.id, now, plusDays(now, s.loanDays)])
+    `insert into loans (copy_id, member_id, checked_out_at, due_at, status, renewals, issued_by)
+     values ($1, $2, $3, $4, 'ACTIVE', 0, $5) returning id`,
+    [copy.id, member.id, now, plusDays(now, s.loanDays), actor.id])
   await db.query("update copies set status = 'ON_LOAN' where id = $1", [copy.id])
   await db.query('update books set loan_count = loan_count + 1 where id = $1', [copy.book_id])
   await record(db, actor, 'CHECKOUT', `checked out ${copy.title} to ${member.full_name}`, now, { type: 'BOOK', id: copy.book_id })
@@ -69,13 +93,31 @@ async function newFine(db: Db, memberId: number, loanId: number | null, cents: n
   return r!.id
 }
 
-async function doReturn(db: Db, loanId: number, actor: User, s: Settings, now: Date) {
+type ReturnOptions = { condition: 'GOOD' | 'DAMAGED'; damageCents: number | null; note: string | null }
+
+const GOOD_RETURN: ReturnOptions = { condition: 'GOOD', damageCents: null, note: null }
+
+/** Reads the optional return details: how the copy came back, and a damage charge the desk decided on. */
+function readReturnOptions(body: unknown, withBarcode: boolean): ReturnOptions & { barcode: string | null } {
+  if (body === null && !withBarcode) return { ...GOOD_RETURN, barcode: null }
+  const v = new Check(body)
+  const barcode = withBarcode ? v.str('barcode', { required: 'Scan or type a barcode', max: 30 }) : null
+  const condition = v.oneOf('condition', ['GOOD', 'DAMAGED'] as const) ?? 'GOOD'
+  const damageCents = v.money('damageCharge', { min: 0.01, minMsg: 'Enter an amount above zero, or leave it empty' })
+  const note = blankToNull(v.str('note', { max: 500 }))
+  if (damageCents !== null && condition !== 'DAMAGED') v.fail('damageCharge', 'A damage charge only goes with a damaged return')
+  v.done()
+  return { barcode, condition, damageCents, note }
+}
+
+async function doReturn(db: Db, loanId: number, actor: User, s: Settings, now: Date, opts: ReturnOptions = GOOD_RETURN) {
   const loan = await one(db,
-    `select l.*, c.book_id, b.title, u.full_name from loans l join copies c on c.id = l.copy_id join books b on b.id = c.book_id
+    `select l.*, c.book_id, c.barcode, b.title, u.full_name from loans l join copies c on c.id = l.copy_id join books b on b.id = c.book_id
      join users u on u.id = l.member_id where l.id = $1 for update of l`, [loanId])
   if (!loan) throw notFound('Loan')
   if (loan.status !== 'ACTIVE') throw conflict('This loan has already ended.')
-  await db.query("update loans set returned_at = $2, status = 'RETURNED' where id = $1", [loanId, now])
+  await db.query("update loans set returned_at = $2, status = 'RETURNED', returned_by = $3, return_condition = $4 where id = $1",
+    [loanId, now, actor.id, opts.condition])
   let fineId: number | null = null
   const amount = overdueFine(s, loan.due_at, now)
   if (amount > 0) {
@@ -84,8 +126,21 @@ async function doReturn(db: Db, loanId: number, actor: User, s: Settings, now: D
     await notify(db, loan.member_id, 'FINE', `Late fee for ${loan.title}`,
       `A fine of ${money(amount)} ${s.currency} was added because the book came back ${days(late)} late.`, '/account', now)
   }
-  const ready = await releaseCopy(db, loan.copy_id, s, now)
-  await record(db, actor, 'RETURN', `checked in ${loan.title} from ${loan.full_name}`, now, { type: 'BOOK', id: loan.book_id })
+  let damageFineId: number | null = null
+  let ready: { id: number; member_id: number } | null = null
+  if (opts.condition === 'DAMAGED') {
+    // A damaged copy goes to the repair shelf, not to the next person waiting.
+    await db.query("update copies set status = 'DAMAGED' where id = $1", [loan.copy_id])
+    if (opts.damageCents !== null) {
+      damageFineId = await newFine(db, loan.member_id, loanId, opts.damageCents, 'DAMAGE', opts.note ?? `Damaged copy ${loan.barcode}`, now)
+      await notify(db, loan.member_id, 'FINE', `Damage charge for ${loan.title}`,
+        `A charge of ${money(opts.damageCents)} ${s.currency} was added because the book came back damaged.`, '/account', now)
+    }
+  } else {
+    ready = await releaseCopy(db, loan.copy_id, s, now)
+  }
+  await record(db, actor, 'RETURN', `checked in ${loan.title} from ${loan.full_name}${opts.condition === 'DAMAGED' ? ' (damaged)' : ''}`, now,
+    { type: 'BOOK', id: loan.book_id })
   let holdReadyFor = null
   if (ready) {
     const m = await one<{ full_name: string }>(db, 'select full_name from users where id = $1', [ready.member_id])
@@ -94,8 +149,57 @@ async function doReturn(db: Db, loanId: number, actor: User, s: Settings, now: D
   return {
     loan: await loanById(db, loanId, s, now),
     fine: fineId === null ? null : await fineById(db, fineId),
+    damageFine: damageFineId === null ? null : await fineById(db, damageFineId),
     holdReadyFor,
   }
+}
+
+/** Reads who is borrowing and which copy, the same way for the preview and the checkout itself. */
+function readCheckout(body: unknown) {
+  const v = new Check(body)
+  const memberId = v.int('memberId')
+  const card = v.str('cardNumber', { max: 20 })
+  const barcode = v.str('barcode', { required: 'Scan or type a barcode', max: 30 })
+  v.done()
+  return { memberId, card, barcode: barcode! }
+}
+
+async function findMember(db: Db, memberId: number | null, card: string | null, lock: boolean): Promise<User> {
+  let id = memberId
+  if (id === null) {
+    if (card === null || card.trim() === '') throw badRequest('Choose a member or scan their library card.')
+    const found = await one<{ id: number }>(db, 'select id from users where lower(card_number) = $1', [card.trim().toLowerCase()])
+    if (!found) throw notFoundMsg('No member has this card number.')
+    id = found.id
+  }
+  const member = lock ? await lockUser(db, id) : await one<User>(db, 'select * from users where id = $1', [id])
+  if (!member) throw notFound('Member')
+  return member
+}
+
+async function findCopy(db: Db, barcode: string) {
+  const copy = await one(db,
+    `select c.*, b.title, b.authors, b.cover_url from copies c join books b on b.id = c.book_id where lower(c.barcode) = $1`,
+    [barcode.trim().toLowerCase()])
+  if (!copy) throw notFoundMsg('No copy has this barcode.')
+  return copy
+}
+
+/** The one active loan of the copy with this barcode, for returns. */
+async function activeLoanByBarcode(db: Db, barcode: string) {
+  const copy = await one<{ id: number }>(db, 'select id from copies where lower(barcode) = $1', [barcode.trim().toLowerCase()])
+  if (!copy) throw notFoundMsg('No copy has this barcode.')
+  const loan = await one<{ id: number }>(db, "select id from loans where copy_id = $1 and status = 'ACTIVE' order by id limit 1", [copy.id])
+  if (!loan) throw conflict("This copy isn't on loan.")
+  return loan.id
+}
+
+const LOAN_SORTS: Record<string, string> = {
+  due: 'l.due_at',
+  checkedOut: 'l.checked_out_at',
+  returned: 'l.returned_at',
+  title: 'lower(b.title)',
+  member: 'lower(u.full_name)',
 }
 
 export function circulationRoutes(app: Hono<AppEnv>) {
@@ -132,11 +236,18 @@ export function circulationRoutes(app: Hono<AppEnv>) {
     if (memberId !== null) where.push(`l.member_id = ${add(memberId)}`)
     if (q && q.trim() !== '') {
       const p = add(`%${q.trim().toLowerCase()}%`)
-      where.push(`(lower(b.title) like ${p} or lower(u.full_name) like ${p} or lower(c.barcode) like ${p} or lower(u.card_number) like ${p})`)
+      // A transaction reference from a receipt (TX-000123) finds that loan.
+      const ref = /^tx-?0*(\d{1,12})$/i.exec(q.trim())
+      const byRef = ref ? ` or l.id = ${add(Number(ref[1]))}` : ''
+      where.push(`(lower(b.title) like ${p} or lower(u.full_name) like ${p} or lower(c.barcode) like ${p} or lower(u.card_number) like ${p}${byRef})`)
     }
     const filter = where.length ? ` where ${where.join(' and ')}` : ''
-    const order = st === 'ACTIVE' || st === 'OVERDUE' || !['ALL', 'RETURNED', 'LOST'].includes(st)
-      ? 'l.due_at asc, l.id asc' : 'l.checked_out_at desc, l.id desc'
+    const sortKey = c.req.query('sort') ?? ''
+    const dir = (c.req.query('dir') ?? '').toLowerCase() === 'asc' ? 'asc' : 'desc'
+    const order = Object.hasOwn(LOAN_SORTS, sortKey)
+      ? `${LOAN_SORTS[sortKey]} ${dir} nulls last, l.id ${dir}`
+      : st === 'ACTIVE' || st === 'OVERDUE' || !['ALL', 'RETURNED', 'LOST'].includes(st)
+        ? 'l.due_at asc, l.id asc' : 'l.checked_out_at desc, l.id desc'
     const total = await count(db,
       `select count(*) as n from loans l join copies c on c.id = l.copy_id join books b on b.id = c.book_id join users u on u.id = l.member_id${filter}`,
       params)
@@ -145,33 +256,83 @@ export function circulationRoutes(app: Hono<AppEnv>) {
     return c.json(page(rows.map((r) => loanDto(r, s, at)), pageNo, size, total))
   })
 
+  /** Everything the desk needs to confirm an issue, without changing anything. The checkout itself checks again. */
+  app.post('/api/loans/checkout/preview', async (c) => {
+    staff(c)
+    const { db, now } = deps(c)
+    const { memberId, card, barcode } = readCheckout(await readJson(c))
+    const member = await findMember(db, memberId, card, false)
+    const copy = await findCopy(db, barcode)
+    const s = await loadSettings(db)
+    const at = now()
+    const problems = await lendProblems(db, member, copy as CopyRow, s)
+    const m = (await one(db, `${USER_SELECT('$2')} where u.id = $1`, [member.id, at]))!
+    const fulfilsHold = (await count(db,
+      "select count(*) as n from holds where book_id = $1 and member_id = $2 and status in ('WAITING', 'READY')", [copy.book_id, member.id])) > 0
+    return c.json({
+      member: {
+        id: m.id,
+        fullName: m.full_name,
+        cardNumber: m.card_number,
+        status: m.status,
+        activeLoans: Number(m.active_loans),
+        overdueLoans: Number(m.overdue_loans),
+        outstandingFines: fromCents(await unpaidTotal(db, member.id)),
+      },
+      copy: {
+        id: copy.id,
+        barcode: copy.barcode,
+        status: copy.status,
+        shelfLocation: copy.shelf_location,
+        bookId: copy.book_id,
+        bookTitle: copy.title,
+        bookAuthors: copy.authors,
+        coverUrl: copy.cover_url,
+      },
+      dueAt: plusDays(at, s.loanDays),
+      loanDays: s.loanDays,
+      maxActiveLoans: s.maxActiveLoans,
+      fulfilsHold,
+      problems,
+    })
+  })
+
   app.post('/api/loans/checkout', async (c) => {
     const actor = staff(c)
     const { db, now } = deps(c)
-    const v = new Check(await readJson(c))
-    const memberId = v.int('memberId')
-    const card = v.str('cardNumber', { max: 20 })
-    const barcode = v.str('barcode', { required: 'Scan or type a barcode', max: 30 })
-    v.done()
+    const { memberId, card, barcode } = readCheckout(await readJson(c))
     const loan = await db.tx(async (tx) => {
-      let member: User | null
-      if (memberId !== null) {
-        member = await lockUser(tx, memberId)
-        if (!member) throw notFound('Member')
-      } else if (card !== null && card.trim() !== '') {
-        const found = await one<{ id: number }>(tx, 'select id from users where lower(card_number) = $1', [card.trim().toLowerCase()])
-        if (!found) throw notFoundMsg('No member has this card number.')
-        member = (await lockUser(tx, found.id))!
-      } else {
-        throw badRequest('Choose a member or scan their library card.')
-      }
-      const copy = await one<{ id: number }>(tx, 'select id from copies where lower(barcode) = $1', [barcode!.trim().toLowerCase()])
-      if (!copy) throw notFoundMsg('No copy has this barcode.')
+      const member = await findMember(tx, memberId, card, true)
+      const copy = await findCopy(tx, barcode)
       const s = await loadSettings(tx)
       const id = await lend(tx, member, copy.id, actor, s, now())
       return loanById(tx, id, s, now())
     })
     return c.json(loan, 201)
+  })
+
+  /** One loan with its renewals and charges, for the transaction history and receipts. Members see only their own. */
+  app.get('/api/loans/:id', async (c) => {
+    const viewer = signedIn(c)
+    const { db, now } = deps(c)
+    const id = idParam(c.req.param('id'))
+    const r = await one(db, `${LOAN_SELECT} where l.id = $1`, [id])
+    if (!r || (!isStaff(viewer) && r.member_id !== viewer.id)) throw notFound('Loan')
+    const s = await loadSettings(db)
+    const renewals = await db.query(
+      `select r.*, u.full_name as renewed_by_name from loan_renewals r left join users u on u.id = r.renewed_by
+       where r.loan_id = $1 order by r.renewed_at, r.id`, [id])
+    const fines = await db.query(`${FINE_SELECT} where f.loan_id = $1 order by f.created_at, f.id`, [id])
+    return c.json({
+      ...loanDto(r, s, now()),
+      renewalHistory: renewals.map((x) => ({
+        renewedAt: x.renewed_at,
+        renewedByName: x.renewed_by_name ?? null,
+        oldDueAt: x.old_due_at,
+        newDueAt: x.new_due_at,
+      })),
+      fines: fines.map(fineDto),
+    })
   })
 
   app.post('/api/loans/:id/renew', async (c) => {
@@ -195,8 +356,10 @@ export function circulationRoutes(app: Hono<AppEnv>) {
       }
       const member = (await one<User>(tx, 'select * from users where id = $1', [l.member_id]))!
       await checkCanBorrow(tx, member, s)
-      await tx.query('update loans set due_at = $2, renewals = renewals + 1, due_soon_notified = false where id = $1',
-        [id, plusDays(l.due_at, s.renewalDays)])
+      const newDue = plusDays(l.due_at, s.renewalDays)
+      await tx.query('update loans set due_at = $2, renewals = renewals + 1, due_soon_notified = false where id = $1', [id, newDue])
+      await tx.query('insert into loan_renewals (loan_id, renewed_by, renewed_at, old_due_at, new_due_at) values ($1, $2, $3, $4, $5)',
+        [id, actor.id, at, l.due_at, newDue])
       await record(tx, actor, 'RENEW', own ? `renewed ${l.title}` : `renewed ${l.title} for ${member.full_name}`, at, { type: 'BOOK', id: l.book_id })
       return loanById(tx, id, s, at)
     })
@@ -207,21 +370,39 @@ export function circulationRoutes(app: Hono<AppEnv>) {
     const actor = staff(c)
     const { db, now } = deps(c)
     const id = idParam(c.req.param('id'))
-    return c.json(await db.tx(async (tx) => doReturn(tx, id, actor, await loadSettings(tx), now())))
+    const opts = readReturnOptions(await readJson(c), false)
+    return c.json(await db.tx(async (tx) => doReturn(tx, id, actor, await loadSettings(tx), now(), opts)))
+  })
+
+  /** What a return would do (the late fee is worked out here, not in the browser), without changing anything. */
+  app.post('/api/loans/return/preview', async (c) => {
+    staff(c)
+    const { db, now } = deps(c)
+    const v = new Check(await readJson(c))
+    const barcode = v.str('barcode', { required: 'Scan or type a barcode', max: 30 })
+    v.done()
+    const loanId = await activeLoanByBarcode(db, barcode!)
+    const s = await loadSettings(db)
+    const at = now()
+    const r = (await one(db, `${LOAN_SELECT} where l.id = $1`, [loanId]))!
+    const next = await one<{ full_name: string }>(db,
+      `select u.full_name from holds h join users u on u.id = h.member_id
+       where h.book_id = $1 and h.status = 'WAITING' order by h.placed_at, h.id limit 1`, [r.book_id])
+    return c.json({
+      loan: loanDto(r, s, at),
+      daysLate: daysOverdue(r.due_at, at),
+      overdueFine: fromCents(overdueFine(s, r.due_at, at)),
+      nextInLine: next?.full_name ?? null,
+    })
   })
 
   app.post('/api/loans/return', async (c) => {
     const actor = staff(c)
     const { db, now } = deps(c)
-    const v = new Check(await readJson(c))
-    const barcode = v.str('barcode', { required: 'Scan or type a barcode', max: 30 })
-    v.done()
+    const { barcode, ...opts } = readReturnOptions(await readJson(c), true)
     return c.json(await db.tx(async (tx) => {
-      const copy = await one<{ id: number }>(tx, 'select id from copies where lower(barcode) = $1', [barcode!.trim().toLowerCase()])
-      if (!copy) throw notFoundMsg('No copy has this barcode.')
-      const loan = await one<{ id: number }>(tx, "select id from loans where copy_id = $1 and status = 'ACTIVE' order by id limit 1", [copy.id])
-      if (!loan) throw conflict("This copy isn't on loan.")
-      return doReturn(tx, loan.id, actor, await loadSettings(tx), now())
+      const loanId = await activeLoanByBarcode(tx, barcode!)
+      return doReturn(tx, loanId, actor, await loadSettings(tx), now(), opts)
     }))
   })
 
@@ -237,7 +418,7 @@ export function circulationRoutes(app: Hono<AppEnv>) {
       if (l.status !== 'ACTIVE') throw conflict('This loan has already ended.')
       const s = await loadSettings(tx)
       const at = now()
-      await tx.query("update loans set status = 'LOST', returned_at = $2 where id = $1", [id, at])
+      await tx.query("update loans set status = 'LOST', returned_at = $2, returned_by = $3, return_condition = 'LOST' where id = $1", [id, at, actor.id])
       await tx.query("update copies set status = 'LOST' where id = $1", [l.copy_id])
       if (s.lostItemFee > 0) {
         await newFine(tx, l.member_id, id, s.lostItemFee, 'LOST', `Lost copy ${l.barcode}`, at)

@@ -109,6 +109,69 @@ export interface Loan {
   daysOverdue: number
   accruedFine: number
   canRenew: boolean
+  /** The librarian who issued it; null for loans from before the desk kept this. */
+  issuedByName: string | null
+  /** The librarian who checked it in or marked it lost. */
+  returnedByName: string | null
+  returnCondition: ReturnCondition | null
+}
+
+export type ReturnCondition = 'GOOD' | 'DAMAGED' | 'LOST'
+
+export interface LoanRenewal {
+  renewedAt: string
+  renewedByName: string | null
+  oldDueAt: string
+  newDueAt: string
+}
+
+/** One loan with its renewals and charges, for the transaction history and receipts. */
+export interface LoanDetail extends Loan {
+  renewalHistory: LoanRenewal[]
+  fines: Fine[]
+}
+
+export interface CheckoutPreviewMember {
+  id: number
+  fullName: string
+  cardNumber: string
+  status: 'ACTIVE' | 'SUSPENDED'
+  activeLoans: number
+  overdueLoans: number
+  outstandingFines: number
+}
+
+export interface CheckoutPreviewCopy {
+  id: number
+  barcode: string
+  status: CopyStatus
+  shelfLocation: string | null
+  bookId: number
+  bookTitle: string
+  bookAuthors: string
+  coverUrl: string | null
+}
+
+/** What an issue would do, worked out by the server without changing anything. */
+export interface CheckoutPreview {
+  member: CheckoutPreviewMember
+  copy: CheckoutPreviewCopy
+  dueAt: string
+  loanDays: number
+  maxActiveLoans: number
+  /** Lending it collects the member's own hold on the book. */
+  fulfilsHold: boolean
+  /** Every reason it can't be issued now; empty when it can. */
+  problems: string[]
+}
+
+/** What a return would do, including the late fee the server would charge. */
+export interface ReturnPreview {
+  loan: Loan
+  daysLate: number
+  overdueFine: number
+  /** The member first in the hold queue, who gets the copy if it comes back in good condition. */
+  nextInLine: string | null
 }
 
 export type HoldStatus = 'WAITING' | 'READY' | 'FULFILLED' | 'CANCELLED' | 'EXPIRED'
@@ -209,6 +272,7 @@ export interface Fine {
 export interface ReturnResult {
   loan: Loan
   fine: Fine | null
+  damageFine: Fine | null
   holdReadyFor: { holdId: number; memberName: string } | null
 }
 
