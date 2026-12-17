@@ -1409,6 +1409,19 @@ on('DELETE', '/users/:id', (ctx, id) => {
 })
 
 // loans
+/** Every librarian who has issued or checked in a loan, for the transaction history's librarian filter. */
+on('GET', '/loans/librarians', (ctx) => {
+  requireStaff(ctx)
+  const ids = new Set<number>()
+  for (const l of db().loans) {
+    if (l.issuedBy != null) ids.add(l.issuedBy)
+    if (l.returnedBy != null) ids.add(l.returnedBy)
+  }
+  return db()
+    .users.filter((u) => ids.has(u.id))
+    .map((u) => ({ id: u.id, fullName: u.fullName }))
+    .sort((a, b) => lower(a.fullName).localeCompare(lower(b.fullName)) || a.id - b.id)
+})
 on('GET', '/loans', (ctx) => {
   requireStaff(ctx)
   const now = Date.now()
@@ -1422,6 +1435,33 @@ on('GET', '/loans', (ctx) => {
     return l.status === 'ACTIVE'
   })
   if (memberId) rows = rows.filter((l) => l.memberId === Number(memberId))
+  const bookId = ctx.q.get('bookId')
+  if (bookId) rows = rows.filter((l) => copyById(l.copyId)!.bookId === Number(bookId))
+  const librarianId = ctx.q.get('librarianId')
+  if (librarianId) rows = rows.filter((l) => l.issuedBy === Number(librarianId) || l.returnedBy === Number(librarianId))
+  const condition = (ctx.q.get('condition') ?? '').toUpperCase()
+  if (condition) {
+    if (!['GOOD', 'DAMAGED', 'LOST'].includes(condition)) throw badRequest('Choose Good, Damaged or Lost for how the book came back.')
+    rows = rows.filter((l) => l.returnCondition === condition)
+  }
+  const dateOf: Record<string, (l: LoanE) => number | null> = { checkedOut: (l) => l.checkedOutAt, due: (l) => l.dueAt, returned: (l) => l.returnedAt }
+  const dates = ctx.q.get('dates') || 'checkedOut'
+  if (!Object.hasOwn(dateOf, dates)) throw badRequest('Choose issued, due or returned for the dates.')
+  const instant = (v: string | null, label: string) => {
+    if (!v) return null
+    const t = new Date(v).getTime()
+    if (Number.isNaN(t)) throw badRequest(`The ${label} date isn't a date.`)
+    return t
+  }
+  const from = instant(ctx.q.get('from'), 'start')
+  const to = instant(ctx.q.get('to'), 'end')
+  if (from !== null && to !== null && from > to) throw badRequest('The start date is after the end date.')
+  if (from !== null || to !== null) {
+    rows = rows.filter((l) => {
+      const t = dateOf[dates](l)
+      return t !== null && (from === null || t >= from) && (to === null || t < to)
+    })
+  }
   if (text) {
     // A transaction reference from a receipt (TX-000123) finds that loan.
     const ref = /^tx-?0*(\d{1,12})$/i.exec(text)

@@ -202,8 +202,42 @@ const LOAN_SORTS: Record<string, string> = {
   member: 'lower(u.full_name)',
 }
 
+const RETURN_CONDITIONS = ['GOOD', 'DAMAGED', 'LOST']
+const LOAN_DATES: Record<string, string> = { checkedOut: 'l.checked_out_at', due: 'l.due_at', returned: 'l.returned_at' }
+
+/**
+ * A date filter for the transaction history: which date to look at (issued, due or returned) and an optional start
+ * and end. The browser sends exact instants (the start of the first day and the start of the day after the last one
+ * in the librarian's own time zone), so the server never has to guess a time zone.
+ */
+function dateRange(dates: string | undefined, from: string | undefined, to: string | undefined) {
+  const key = dates && dates !== '' ? dates : 'checkedOut'
+  if (!Object.hasOwn(LOAN_DATES, key)) throw badRequest('Choose issued, due or returned for the dates.')
+  const read = (v: string | undefined, label: string) => {
+    if (v === undefined || v.trim() === '') return null
+    const d = new Date(v)
+    if (Number.isNaN(d.getTime())) throw badRequest(`The ${label} date isn't a date.`)
+    return d
+  }
+  const start = read(from, 'start')
+  const end = read(to, 'end')
+  if (start && end && start.getTime() > end.getTime()) throw badRequest('The start date is after the end date.')
+  return { column: LOAN_DATES[key], from: start, to: end }
+}
+
 export function circulationRoutes(app: Hono<AppEnv>) {
   // ---- loans ----
+
+  /** Every librarian who has issued or checked in a loan, for the transaction history's librarian filter. */
+  app.get('/api/loans/librarians', async (c) => {
+    staff(c)
+    const { db } = deps(c)
+    const rows = await db.query(
+      `select u.id, u.full_name from users u
+       where exists (select 1 from loans l where l.issued_by = u.id or l.returned_by = u.id)
+       order by lower(u.full_name), u.id`)
+    return c.json(rows.map((r) => ({ id: Number(r.id), fullName: r.full_name as string })))
+  })
 
   app.get('/api/loans', async (c) => {
     staff(c)
@@ -234,6 +268,21 @@ export function circulationRoutes(app: Hono<AppEnv>) {
         where.push("l.status = 'ACTIVE'")
     }
     if (memberId !== null) where.push(`l.member_id = ${add(memberId)}`)
+    const bookId = intParam(c.req.query('bookId'), null)
+    if (bookId !== null) where.push(`b.id = ${add(bookId)}`)
+    const librarianId = intParam(c.req.query('librarianId'), null)
+    if (librarianId !== null) {
+      const p = add(librarianId)
+      where.push(`(l.issued_by = ${p} or l.returned_by = ${p})`)
+    }
+    const condition = (c.req.query('condition') ?? '').toUpperCase()
+    if (condition !== '') {
+      if (!RETURN_CONDITIONS.includes(condition)) throw badRequest('Choose Good, Damaged or Lost for how the book came back.')
+      where.push(`l.return_condition = ${add(condition)}`)
+    }
+    const range = dateRange(c.req.query('dates'), c.req.query('from'), c.req.query('to'))
+    if (range.from) where.push(`${range.column} >= ${add(range.from)}`)
+    if (range.to) where.push(`${range.column} < ${add(range.to)}`)
     if (q && q.trim() !== '') {
       const p = add(`%${q.trim().toLowerCase()}%`)
       // A transaction reference from a receipt (TX-000123) finds that loan.

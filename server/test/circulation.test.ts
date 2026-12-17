@@ -288,6 +288,49 @@ describe('the circulation desk', () => {
     const byTitleDesc = ok(await lib.get('/loans?status=ALL&sort=title&dir=desc', lib.admin))
     expect(byTitleDesc.content[0].bookTitle).toBe('Beloved')
   })
+
+  it('filters the history by dates, librarian, member, book and how it came back', async () => {
+    const a = await lib.newBook('Beloved', 'Toni Morrison', 'Fiction', 2)
+    const b = await lib.newBook('Atonement', 'Ian McEwan', 'Fiction', 1)
+    const m = await lib.newMember('Meera')
+    const n = await lib.newMember('Neel')
+    const staffUser = ok(await lib.post('/users', lib.admin, { fullName: 'Ravi Desk', email: 'ravi@test.local', password: 'password1', role: 'LIBRARIAN' }), 201)
+    const ravi = await lib.login('ravi@test.local', 'password1')
+    const ids = (page: { content: { id: number }[] }) => page.content.map((l) => l.id)
+
+    // Day 1: the admin issues Beloved to Meera. Day 3: Ravi issues Beloved and Atonement to Neel.
+    const first = ok(await lib.post('/loans/checkout', lib.admin, { memberId: m.id, barcode: barcode(a, 0) }), 201)
+    await lib.advance(2 * DAY)
+    const second = ok(await lib.post('/loans/checkout', ravi, { memberId: n.id, barcode: barcode(a, 1) }), 201)
+    const third = ok(await lib.post('/loans/checkout', ravi, { memberId: n.id, barcode: barcode(b, 0) }), 201)
+    // Ravi takes Meera's copy back damaged; the admin takes Atonement back in good order.
+    ok(await lib.post(`/loans/${first.id}/return`, ravi, { condition: 'DAMAGED' }))
+    ok(await lib.post(`/loans/${third.id}/return`, lib.admin, { condition: 'GOOD' }))
+
+    const issuedDay3 = ok(await lib.get(`/loans?status=ALL&from=${encodeURIComponent('2026-03-04T00:00:00Z')}&to=${encodeURIComponent('2026-03-05T00:00:00Z')}`, lib.admin))
+    expect(ids(issuedDay3).sort()).toEqual([second.id, third.id].sort())
+    const issuedDay1 = ok(await lib.get(`/loans?status=ALL&dates=checkedOut&to=${encodeURIComponent('2026-03-03T00:00:00Z')}`, lib.admin))
+    expect(ids(issuedDay1)).toEqual([first.id])
+    const returned = ok(await lib.get(`/loans?status=ALL&dates=returned&from=${encodeURIComponent('2026-03-04T00:00:00Z')}`, lib.admin))
+    expect(ids(returned).sort()).toEqual([first.id, third.id].sort())
+
+    // A librarian matches loans they issued or checked in.
+    const byRavi = ok(await lib.get(`/loans?status=ALL&librarianId=${staffUser.id}`, lib.admin))
+    expect(ids(byRavi).sort()).toEqual([first.id, second.id, third.id].sort())
+    expect(ids(ok(await lib.get(`/loans?status=ALL&librarianId=${staffUser.id}&memberId=${m.id}`, lib.admin)))).toEqual([first.id])
+    expect(ids(ok(await lib.get(`/loans?status=ALL&bookId=${b.id}`, lib.admin)))).toEqual([third.id])
+    expect(ids(ok(await lib.get('/loans?status=ALL&condition=damaged', lib.admin)))).toEqual([first.id])
+    expect(ok(await lib.get('/loans?status=ALL&size=2', lib.admin))).toMatchObject({ size: 2, totalElements: 3, totalPages: 2 })
+
+    const librarians = ok(await lib.get('/loans/librarians', lib.admin))
+    expect(librarians.map((x: { fullName: string }) => x.fullName)).toEqual(['Admin', 'Ravi Desk'])
+    ok(await lib.get('/loans/librarians', m.token), 403)
+
+    ok(await lib.get('/loans?status=ALL&condition=soggy', lib.admin), 400)
+    ok(await lib.get('/loans?status=ALL&dates=lent', lib.admin), 400)
+    ok(await lib.get('/loans?status=ALL&from=yesterday', lib.admin), 400)
+    ok(await lib.get(`/loans?status=ALL&from=${encodeURIComponent('2026-03-05T00:00:00Z')}&to=${encodeURIComponent('2026-03-04T00:00:00Z')}`, lib.admin), 400)
+  })
 })
 
 describe('late fees', () => {

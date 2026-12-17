@@ -72,6 +72,14 @@ export function LoanDetailModal({ loanId, onClose }: { loanId: number | null; on
               </div>
             ))}
           </dl>
+          <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+            <Link to={`/circulation?tab=ALL&member=${l.memberId}`} onClick={onClose} className="font-medium text-indigo-600 hover:underline dark:text-indigo-400">
+              All transactions for this member
+            </Link>
+            <Link to={`/circulation?tab=ALL&book=${l.bookId}`} onClick={onClose} className="font-medium text-indigo-600 hover:underline dark:text-indigo-400">
+              All transactions for this book
+            </Link>
+          </p>
           <section>
             <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Renewal history</h3>
             {l.renewalHistory.length === 0 ? (

@@ -19,6 +19,7 @@ import type {
   Loan,
   LoanDetail,
   RenewalPreview,
+  LoanLibrarian,
   ReturnPreview,
   MeSummary,
   Page,
@@ -139,10 +140,28 @@ export interface ReturnDetails {
 }
 
 export type LoanSort = 'due' | 'checkedOut' | 'returned' | 'title' | 'member'
+export type LoanQuery = {
+  status?: LoanFilter
+  memberId?: number
+  bookId?: number
+  /** Matches loans this librarian issued or checked in. */
+  librarianId?: number
+  condition?: 'GOOD' | 'DAMAGED' | 'LOST'
+  /** Which date `from` and `to` look at: issued (the default), due or returned. */
+  dates?: 'checkedOut' | 'due' | 'returned'
+  /** Exact instants; `to` is the first moment not included. */
+  from?: string
+  to?: string
+  q?: string
+  page?: number
+  size?: number
+  sort?: LoanSort
+  dir?: 'asc' | 'desc'
+}
 
 export const loansApi = {
-  list: (query: { status?: LoanFilter; memberId?: number; q?: string; page?: number; size?: number; sort?: LoanSort; dir?: 'asc' | 'desc' }) =>
-    http.get<Page<Loan>>('/loans', query),
+  list: (query: LoanQuery) => http.get<Page<Loan>>('/loans', query),
+  librarians: () => http.get<LoanLibrarian[]>('/loans/librarians'),
   get: (id: number) => http.get<LoanDetail>(`/loans/${id}`),
   previewCheckout: (body: { memberId?: number; cardNumber?: string; barcode: string }) =>
     http.post<CheckoutPreview>('/loans/checkout/preview', body),

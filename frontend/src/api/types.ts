@@ -129,6 +129,12 @@ export interface LoanRenewal {
   newDueAt: string
 }
 
+/** A librarian who has issued or checked in at least one loan, for filtering the transaction history. */
+export interface LoanLibrarian {
+  id: number
+  fullName: string
+}
+
 /** What renewing a loan would do, and every reason it can't, before anything changes. */
 export interface RenewalPreview {
   loan: Loan

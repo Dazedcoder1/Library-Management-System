@@ -147,6 +147,35 @@ describe('demo server', () => {
     expect(found.body.content.map((l: { id: number }) => l.id)).toEqual([loan.body.id])
   })
 
+  it('filters the transaction history the same way the server does', async () => {
+    const admin = await login('admin@library.local', 'admin123')
+    const reg = await call('POST', '/auth/register', undefined, { fullName: 'Asha', email: 'asha@test.local', password: 'password1' })
+    const book = await call('POST', '/books', admin, { title: 'History Book', authors: 'Someone', copies: 1 })
+    const loan = await call('POST', '/loans/checkout', admin, { cardNumber: reg.body.user.cardNumber, barcode: book.body.copies[0].barcode })
+    await call('POST', `/loans/${loan.body.id}/return`, admin, { condition: 'DAMAGED' })
+    const ids = (r: { body: { content: { id: number }[] } }) => r.body.content.map((l) => l.id)
+
+    const librarians = await call('GET', '/loans/librarians', admin)
+    expect(librarians.body).toEqual([{ id: expect.any(Number), fullName: 'Library Admin' }])
+    expect((await call('GET', '/loans/librarians', reg.body.token)).status).toBe(403)
+    const adminId = librarians.body[0].id
+
+    expect(ids(await call('GET', `/loans?status=ALL&bookId=${book.body.id}`, admin))).toEqual([loan.body.id])
+    expect(ids(await call('GET', `/loans?status=ALL&librarianId=${adminId}&condition=DAMAGED`, admin))).toEqual([loan.body.id])
+    expect(ids(await call('GET', `/loans?status=ALL&memberId=${reg.body.user.id}&condition=GOOD`, admin))).toEqual([])
+    const today = new Date()
+    const start = new Date(today.getFullYear(), today.getMonth(), today.getDate()).toISOString()
+    const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1).toISOString()
+    expect(ids(await call('GET', `/loans?status=ALL&bookId=${book.body.id}&dates=returned&from=${start}&to=${tomorrow}`, admin))).toEqual([loan.body.id])
+    expect(ids(await call('GET', `/loans?status=ALL&bookId=${book.body.id}&to=${start}`, admin))).toEqual([])
+    expect((await call('GET', '/loans?status=ALL&size=1', admin)).body.size).toBe(1)
+
+    expect((await call('GET', '/loans?status=ALL&condition=soggy', admin)).status).toBe(400)
+    expect((await call('GET', '/loans?status=ALL&dates=lent', admin)).status).toBe(400)
+    expect((await call('GET', '/loans?status=ALL&from=yesterday', admin)).status).toBe(400)
+    expect((await call('GET', `/loans?status=ALL&from=${tomorrow}&to=${start}`, admin)).status).toBe(400)
+  })
+
   it('gives the dashboard chart figures by range and genre, and a filtered activity feed with links', async () => {
     const admin = await login('admin@library.local', 'admin123')
     const reg = await call('POST', '/auth/register', undefined, { fullName: 'Asha', email: 'asha@test.local', password: 'password1' })

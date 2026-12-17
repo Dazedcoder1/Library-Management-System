@@ -1,9 +1,9 @@
 import { ScanButton } from '../components/ScanButton'
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowDownToLine, ArrowDownUp, ArrowUpFromLine, CheckCircle2, CircleAlert, ScanBarcode, Search, UserRound } from 'lucide-react'
-import { loansApi, usersApi, type LoanFilter, type LoanSort } from '../api/endpoints'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { ArrowDownToLine, ArrowUpFromLine, CheckCircle2, CircleAlert, ScanBarcode, UserRound } from 'lucide-react'
+import { loansApi, usersApi } from '../api/endpoints'
 import type { CheckoutPreview, Fine, Loan, ReturnPreview, User } from '../api/types'
 import { ApiError, errorMessage } from '../api/client'
 import { useToast } from '../hooks/toast'
@@ -13,12 +13,10 @@ import { formatDate } from '../lib/format'
 import { Avatar } from '../components/Avatar'
 import { BookCover } from '../components/BookCover'
 import { ConfirmButton } from '../components/ConfirmButton'
-import { LoanDetailModal } from '../components/LoanDetailModal'
-import { LoansTable } from '../components/LoansTable'
-import { Pagination } from '../components/Pagination'
 import { PrintReceiptButton, txRef } from '../components/Receipt'
 import { CopyStatusBadge, UserStatusBadge } from '../components/StatusBadge'
-import { Button, Card, CardHeader, EmptyState, Field, Input, PageHeader, Select, Skeleton, Tabs } from '../components/ui'
+import { TransactionHistory } from '../components/TransactionHistory'
+import { Button, Card, CardHeader, Field, Input, PageHeader, Skeleton } from '../components/ui'
 
 const REFRESH = [['loans'], ['dashboard'], ['users'], ['book'], ['books'], ['holds'], ['fines'], ['loan']]
 
@@ -586,41 +584,8 @@ function ReturnPanel({ autoFocus }: { autoFocus?: boolean }) {
   )
 }
 
-const TABS: { value: LoanFilter; label: string }[] = [
-  { value: 'ACTIVE', label: 'On loan' },
-  { value: 'OVERDUE', label: 'Overdue' },
-  { value: 'RETURNED', label: 'Returned' },
-  { value: 'LOST', label: 'Lost' },
-  { value: 'ALL', label: 'All' },
-]
-
-const SORTS: { value: string; label: string; sort?: LoanSort; dir?: 'asc' | 'desc' }[] = [
-  { value: '', label: 'Default order' },
-  { value: 'checkedOut-desc', label: 'Newest issued', sort: 'checkedOut', dir: 'desc' },
-  { value: 'checkedOut-asc', label: 'Oldest issued', sort: 'checkedOut', dir: 'asc' },
-  { value: 'due-asc', label: 'Due soonest', sort: 'due', dir: 'asc' },
-  { value: 'returned-desc', label: 'Latest returned', sort: 'returned', dir: 'desc' },
-  { value: 'title-asc', label: 'Title A to Z', sort: 'title', dir: 'asc' },
-  { value: 'member-asc', label: 'Member A to Z', sort: 'member', dir: 'asc' },
-]
-
 export default function CirculationPage() {
-  const [params, setParams] = useSearchParams()
-  const tab = (TABS.find((t) => t.value === params.get('tab'))?.value ?? 'ACTIVE') as LoanFilter
-  const [page, setPage] = useState(0)
-  const [q, setQ] = useState('')
-  const [order, setOrder] = useState('')
-  const [open, setOpen] = useState<number | null>(null)
-  const debouncedQ = useDebounce(q.trim(), 300)
-  const sort = SORTS.find((s) => s.value === order) ?? SORTS[0]
-
-  useEffect(() => setPage(0), [tab, debouncedQ, order])
-
-  const loans = useQuery({
-    queryKey: ['loans', tab, debouncedQ, page, order],
-    queryFn: () => loansApi.list({ status: tab, q: debouncedQ || undefined, page, size: 20, sort: sort.sort, dir: sort.dir }),
-    placeholderData: keepPreviousData,
-  })
+  const [params] = useSearchParams()
 
   return (
     <>
@@ -629,70 +594,7 @@ export default function CirculationPage() {
         <CheckoutPanel initialBarcode={params.get('barcode') ?? ''} autoFocus={params.get('focus') === 'checkout'} />
         <ReturnPanel autoFocus={params.get('focus') === 'return'} />
       </div>
-
-      <Card className="mt-6">
-        <div className="flex flex-col gap-3 border-b border-slate-100 px-5 py-4 dark:border-slate-800">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <h2 className="text-base font-semibold text-slate-900 dark:text-white">Transactions</h2>
-            <Tabs
-              value={tab}
-              onChange={(v) => {
-                const next = new URLSearchParams(params)
-                next.set('tab', v)
-                next.delete('barcode')
-                setParams(next, { replace: true })
-              }}
-              items={TABS}
-            />
-          </div>
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <div className="relative min-w-0 flex-1">
-              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
-              <Input
-                type="search"
-                aria-label="Search loans"
-                placeholder="Title, member, card, barcode or TX- reference"
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                className="pl-9"
-              />
-            </div>
-            <div className="relative sm:w-52">
-              <ArrowDownUp className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
-              <Select aria-label="Sort loans" value={order} onChange={(e) => setOrder(e.target.value)} className="w-full pl-9">
-                {SORTS.map((s) => (
-                  <option key={s.value} value={s.value}>
-                    {s.label}
-                  </option>
-                ))}
-              </Select>
-            </div>
-          </div>
-        </div>
-        {loans.isLoading && (
-          <div className="space-y-2 p-5">
-            {Array.from({ length: 5 }).map((_, i) => (
-              <Skeleton key={i} className="h-12" />
-            ))}
-          </div>
-        )}
-        {loans.isError && <EmptyState title="Couldn't load loans" description={errorMessage(loans.error)} />}
-        {loans.data && (
-          <>
-            <LoansTable
-              loans={loans.data.content}
-              showMember
-              staffActions
-              onOpen={(l) => setOpen(l.id)}
-              emptyTitle={tab === 'OVERDUE' ? 'Nothing overdue. Nice!' : 'No loans here'}
-            />
-            <div className="px-4">
-              <Pagination page={loans.data.page} totalPages={loans.data.totalPages} totalElements={loans.data.totalElements} onChange={setPage} />
-            </div>
-          </>
-        )}
-      </Card>
-      <LoanDetailModal loanId={open} onClose={() => setOpen(null)} />
+      <TransactionHistory />
     </>
   )
 }
