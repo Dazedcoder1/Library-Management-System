@@ -22,7 +22,7 @@ import {
   Trash2,
   Users,
 } from 'lucide-react'
-import { booksApi, holdsApi, loansApi, readingApi } from '../api/endpoints'
+import { booksApi, holdsApi, readingApi } from '../api/endpoints'
 import type { BookDetail, Copy, CopyStatus, Review } from '../api/types'
 import { ApiError, errorMessage } from '../api/client'
 import { useAuth } from '../hooks/auth'
@@ -35,6 +35,7 @@ import { StarInput, StarRating } from '../components/StarRating'
 import { CopyStatusBadge, HoldStatusBadge } from '../components/StatusBadge'
 import { ConfirmButton } from '../components/ConfirmButton'
 import { Modal } from '../components/Modal'
+import { RenewDialog } from '../components/RenewDialog'
 import { Avatar } from '../components/Avatar'
 import { cn } from '../lib/cn'
 import {
@@ -93,14 +94,7 @@ function BorrowPanel({ book }: { book: BookDetail }) {
     },
     onError: (e) => toast.error(e),
   })
-  const renew = useMutation({
-    mutationFn: (id: number) => loansApi.renew(id),
-    onSuccess: (l) => {
-      toast.success(`Renewed. Now due ${formatDate(l.dueAt)}.`)
-      refresh()
-    },
-    onError: (e) => toast.error(e),
-  })
+  const [renewing, setRenewing] = useState(false)
 
   const available = book.availableCopies > 0
 
@@ -149,10 +143,14 @@ function BorrowPanel({ book }: { book: BookDetail }) {
                 : `Due ${formatDate(book.myLoan.dueAt)} (${formatRelative(book.myLoan.dueAt)})`}
             </p>
             {book.myLoan.canRenew && (
-              <Button size="sm" variant="outline" className="mt-2" loading={renew.isPending} onClick={() => renew.mutate(book.myLoan!.id)}>
+              <Button size="sm" variant="outline" className="mt-2" onClick={() => setRenewing(true)}>
                 <RefreshCcw className="size-3.5" /> Renew
               </Button>
             )}
+            {!book.myLoan.canRenew && book.myLoan.renewBlockedReason && (
+              <p className="mt-1 text-xs text-sky-800/80 dark:text-sky-300/80">{book.myLoan.renewBlockedReason}</p>
+            )}
+            <RenewDialog loan={renewing ? book.myLoan : null} onClose={() => setRenewing(false)} />
           </div>
         )}
 

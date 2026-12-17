@@ -109,6 +109,8 @@ export interface Loan {
   daysOverdue: number
   accruedFine: number
   canRenew: boolean
+  /** Why an active loan can't be renewed right now, in words for the reader; null when it can (or the loan has ended). */
+  renewBlockedReason: string | null
   /** The librarian who issued it; null for loans from before the desk kept this. */
   issuedByName: string | null
   /** The librarian who checked it in or marked it lost. */
@@ -121,8 +123,23 @@ export type ReturnCondition = 'GOOD' | 'DAMAGED' | 'LOST'
 export interface LoanRenewal {
   renewedAt: string
   renewedByName: string | null
+  /** True when the borrower renewed it themselves, false when it was renewed at the desk. */
+  byMember: boolean
   oldDueAt: string
   newDueAt: string
+}
+
+/** What renewing a loan would do, and every reason it can't, before anything changes. */
+export interface RenewalPreview {
+  loan: Loan
+  eligible: boolean
+  problems: string[]
+  /** The due date after renewing; null when the loan has ended. */
+  newDueAt: string | null
+  renewalDays: number
+  renewalsLeft: number
+  /** Other members waiting for this book. */
+  waitingHolds: number
 }
 
 /** One loan with its renewals and charges, for the transaction history and receipts. */

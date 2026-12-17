@@ -99,6 +99,9 @@ describe('answers match what the website expects', () => {
     const second = await lib.newMember('Reader Two')
     shaped('Hold', ok(await lib.post('/holds', second.token, { bookId: book.id }), 201))
     pageOf('Hold', ok(await lib.get('/holds', lib.admin)))
+    const renewal = ok(await lib.get(`/loans/${loan.id}/renewal`, member))
+    shaped('RenewalPreview', renewal)
+    shaped('Loan', renewal.loan)
     shaped('Loan', ok(await lib.post(`/loans/${loan.id}/renew`, member)) ?? null)
 
     const detail = ok(await lib.get(`/books/${book.id}`, member))

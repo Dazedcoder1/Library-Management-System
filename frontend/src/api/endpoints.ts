@@ -18,6 +18,7 @@ import type {
   CheckoutPreview,
   Loan,
   LoanDetail,
+  RenewalPreview,
   ReturnPreview,
   MeSummary,
   Page,
@@ -147,6 +148,7 @@ export const loansApi = {
     http.post<CheckoutPreview>('/loans/checkout/preview', body),
   checkout: (body: { memberId?: number; cardNumber?: string; barcode: string }) =>
     http.post<Loan>('/loans/checkout', body),
+  previewRenewal: (id: number) => http.get<RenewalPreview>(`/loans/${id}/renewal`),
   renew: (id: number) => http.post<Loan>(`/loans/${id}/renew`),
   returnLoan: (id: number, details?: ReturnDetails) => http.post<ReturnResult>(`/loans/${id}/return`, details),
   previewReturn: (barcode: string) => http.post<ReturnPreview>('/loans/return/preview', { barcode }),

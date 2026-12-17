@@ -210,6 +210,53 @@ describe('the circulation desk', () => {
     expect(ok(await lib.post('/loans/return', lib.admin, { barcode: barcode(book, 0) }), 409).message).toBe("This copy isn't on loan.")
   })
 
+  it('explains every reason a renewal is refused and records who renewed', async () => {
+    const book = await lib.newBook('Persuasion', 'Jane Austen', 'Fiction', 1)
+    const m = await lib.newMember('Ishaan')
+    const other = await lib.newMember('Tara')
+    const loan = ok(await lib.post('/loans/checkout', lib.admin, { memberId: m.id, barcode: barcode(book, 0) }), 201)
+
+    const first = ok(await lib.get(`/loans/${loan.id}/renewal`, m.token))
+    expect(first).toMatchObject({ eligible: true, problems: [], newDueAt: '2026-03-30T09:00:00.000Z', renewalDays: 14, renewalsLeft: 2, waitingHolds: 0 })
+    expect(first.loan.renewBlockedReason).toBeNull()
+    ok(await lib.get(`/loans/${loan.id}/renewal`, other.token), 404)
+    // Nothing changed.
+    expect(ok(await lib.get(`/loans/${loan.id}`, m.token)).renewals).toBe(0)
+
+    // Staff renew at the desk; the member renews online. Both are kept, and told apart.
+    ok(await lib.post(`/loans/${loan.id}/renew`, lib.admin))
+    ok(await lib.post(`/loans/${loan.id}/renew`, m.token))
+    const used = ok(await lib.get(`/loans/${loan.id}/renewal`, lib.admin))
+    expect(used.eligible).toBe(false)
+    expect(used.renewalsLeft).toBe(0)
+    expect(used.problems).toEqual(['This book has been renewed the most times allowed (2).'])
+    expect(used.loan.canRenew).toBe(false)
+    expect(used.loan.renewBlockedReason).toBe(used.problems[0])
+    const history = ok(await lib.get(`/loans/${loan.id}`, lib.admin)).renewalHistory
+    expect(history.map((r: { renewedByName: string; byMember: boolean }) => [r.renewedByName, r.byMember])).toEqual([['Admin', false], ['Ishaan', true]])
+
+    // A second loan: the borrower's own hold doesn't block, someone else's does, and so do fines; every reason is listed.
+    const book2 = await lib.newBook('Sanditon', 'Jane Austen', 'Fiction', 1)
+    const loan2 = ok(await lib.post('/loans/checkout', lib.admin, { memberId: m.id, barcode: barcode(book2, 0) }), 201)
+    ok(await lib.post('/holds', other.token, { bookId: book2.id }), 201)
+    ok(await lib.post('/fines', lib.admin, { memberId: m.id, amount: 100, reason: 'OTHER' }), 201)
+    const blocked = ok(await lib.get(`/loans/${loan2.id}/renewal`, m.token))
+    expect(blocked.waitingHolds).toBe(1)
+    expect(blocked.problems).toHaveLength(2)
+    expect(blocked.problems[0]).toContain('waiting')
+    expect(blocked.problems[1]).toContain('unpaid fines')
+    expect(ok(await lib.post(`/loans/${loan2.id}/renew`, m.token), 409).message).toBe(blocked.problems[0])
+    const mine = ok(await lib.get('/me/loans', m.token)).find((l: { id: number }) => l.id === loan2.id)
+    expect(mine.canRenew).toBe(false)
+    expect(mine.renewBlockedReason).toContain('waiting')
+
+    lib.advance(40 * DAY)
+    const late = ok(await lib.get(`/loans/${loan2.id}/renewal`, m.token))
+    expect(late.problems[0]).toBe("Overdue books can't be renewed. Please return it.")
+    ok(await lib.post('/loans/return', lib.admin, { barcode: barcode(book2, 0) }))
+    expect(ok(await lib.get(`/loans/${loan2.id}/renewal`, m.token))).toMatchObject({ eligible: false, problems: ['This loan has already ended.'], newDueAt: null })
+  })
+
   it('takes a damaged copy off the shelf and charges what the desk entered', async () => {
     const book = await lib.newBook('Ulysses', 'James Joyce', 'Fiction', 1)
     const m = await lib.newMember('Neel')

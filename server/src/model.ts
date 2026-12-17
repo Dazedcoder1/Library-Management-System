@@ -119,14 +119,19 @@ export async function unpaidTotal(db: Db, memberId: number): Promise<number> {
   return toCents(r?.total ?? 0)
 }
 
-/** Why the member may not borrow, renew or reserve right now, or null when they may. */
-export async function borrowProblem(db: Db, member: { id: number; full_name: string; status: string }, s: Settings): Promise<string | null> {
-  if (member.status !== 'ACTIVE') return `${member.full_name}'s account is suspended.`
-  const unpaid = await unpaidTotal(db, member.id)
-  if (s.fineBlockThreshold > 0 && unpaid >= s.fineBlockThreshold) {
-    return `${member.full_name} has ${money(unpaid)} ${s.currency} in unpaid fines. Fines need to be paid before borrowing.`
+/** Why a member with this status and these unpaid fines (in cents) may not borrow, renew or reserve, or null when they may. */
+export function memberBlock(name: string, status: string, unpaidCents: number, s: Settings): string | null {
+  if (status !== 'ACTIVE') return `${name}'s account is suspended.`
+  if (s.fineBlockThreshold > 0 && unpaidCents >= s.fineBlockThreshold) {
+    return `${name} has ${money(unpaidCents)} ${s.currency} in unpaid fines. Fines need to be paid before borrowing.`
   }
   return null
+}
+
+/** Why the member may not borrow, renew or reserve right now, or null when they may. */
+export async function borrowProblem(db: Db, member: { id: number; full_name: string; status: string }, s: Settings): Promise<string | null> {
+  if (member.status !== 'ACTIVE') return memberBlock(member.full_name, member.status, 0, s)
+  return memberBlock(member.full_name, member.status, await unpaidTotal(db, member.id), s)
 }
 
 /** Throws when the member may not borrow, renew or reserve right now. */
@@ -171,13 +176,39 @@ export const LOAN_SELECT = `
   select l.*, c.barcode, b.id as book_id, b.title as book_title, b.authors as book_authors, b.cover_url,
     u.full_name as member_name, u.card_number as member_card,
     ib.full_name as issued_by_name, rb.full_name as returned_by_name,
-    exists (select 1 from holds h where h.book_id = b.id and h.status = 'WAITING') as book_has_waiting
+    u.status as member_status,
+    (select coalesce(sum(f.amount), 0) from fines f where f.member_id = l.member_id and f.status = 'UNPAID') as member_unpaid,
+    (select count(*) from holds h where h.book_id = b.id and h.status = 'WAITING' and h.member_id <> l.member_id) as waiting_holds
   from loans l
   join copies c on c.id = l.copy_id
   join books b on b.id = c.book_id
   join users u on u.id = l.member_id
   left join users ib on ib.id = l.issued_by
   left join users rb on rb.id = l.returned_by`
+
+/**
+ * Every reason this loan can't be renewed right now, in the order the desk checks them: the loan has ended, it is
+ * overdue, it has used every renewal, someone else is waiting for the book, or the member may not borrow.
+ */
+export function renewProblems(r: Row, s: Settings, now: Date): string[] {
+  if (r.status !== 'ACTIVE') return ['This loan has already ended.']
+  const problems: string[] = []
+  if (now.getTime() > (r.due_at as Date).getTime()) problems.push("Overdue books can't be renewed. Please return it.")
+  if (r.renewals >= s.maxRenewals) {
+    problems.push(s.maxRenewals === 0
+      ? "This library doesn't allow renewals."
+      : `This book has been renewed the most times allowed (${s.maxRenewals}).`)
+  }
+  const waiting = Number(r.waiting_holds)
+  if (waiting > 0) {
+    problems.push(waiting === 1
+      ? "Someone is waiting for this book, so it can't be renewed."
+      : `${waiting} people are waiting for this book, so it can't be renewed.`)
+  }
+  const block = memberBlock(r.member_name, r.member_status, toCents(r.member_unpaid), s)
+  if (block !== null) problems.push(block)
+  return problems
+}
 
 export function loanDto(r: Row, s: Settings, now: Date) {
   const active = r.status === 'ACTIVE'
@@ -186,7 +217,7 @@ export function loanDto(r: Row, s: Settings, now: Date) {
   const end = active ? now : r.returned_at
   const days = r.status === 'LOST' ? 0 : daysOverdue(dueAt, end)
   const accrued = active ? overdueFine(s, dueAt, now) : 0
-  const canRenew = active && !overdue && r.renewals < s.maxRenewals && !r.book_has_waiting
+  const renewBlock = active ? (renewProblems(r, s, now)[0] ?? null) : null
   return {
     id: r.id,
     bookId: r.book_id,
@@ -207,7 +238,8 @@ export function loanDto(r: Row, s: Settings, now: Date) {
     overdue,
     daysOverdue: days,
     accruedFine: fromCents(accrued),
-    canRenew,
+    canRenew: active && renewBlock === null,
+    renewBlockedReason: renewBlock,
     issuedByName: r.issued_by_name ?? null,
     returnedByName: r.returned_by_name ?? null,
     returnCondition: r.return_condition ?? null,

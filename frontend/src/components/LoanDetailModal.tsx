@@ -82,6 +82,7 @@ export function LoanDetailModal({ loanId, onClose }: { loanId: number | null; on
                   <li key={i} className="flex flex-wrap justify-between gap-2">
                     <span>
                       {formatDateTime(r.renewedAt)} by {r.renewedByName ?? 'someone no longer listed'}
+                      <span className="text-slate-400">{r.byMember ? ' (by the member)' : ' (at the desk)'}</span>
                     </span>
                     <span className="text-slate-500">
                       {formatDate(r.oldDueAt)} → {formatDate(r.newDueAt)}
