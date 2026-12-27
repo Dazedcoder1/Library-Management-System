@@ -62,7 +62,7 @@ export function miscRoutes(app: Hono<AppEnv>) {
         (select count(*) from loans where status = 'ACTIVE' and due_at between $1 and $2) as due_today,
         (select count(*) from holds where status = 'WAITING') as waiting,
         (select count(*) from holds where status = 'READY') as ready,
-        (select coalesce(sum(amount), 0) from fines where status = 'UNPAID') as fines`, [at, endOfToday]))!
+        (select coalesce(sum(amount - paid_amount), 0) from fines where status = 'UNPAID') as fines`, [at, endOfToday]))!
     const n = (k: string) => Number(t[k])
 
     const first = addDays(today, -29)

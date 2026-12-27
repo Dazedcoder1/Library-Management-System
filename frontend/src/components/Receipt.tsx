@@ -88,7 +88,7 @@ function receiptNote(kind: ReceiptKind, charges: Fine[]) {
 }
 
 /** The library's shelf mark, drawn in black so it prints on any printer. */
-function LibraryMark() {
+export function LibraryMark() {
   return (
     <svg viewBox="0 0 32 32" className="mx-auto size-7" aria-hidden>
       <rect width="32" height="32" rx="8" fill="#171614" />
@@ -97,7 +97,7 @@ function LibraryMark() {
   )
 }
 
-function ReferenceBarcode({ value }: { value: string }) {
+export function ReferenceBarcode({ value }: { value: string }) {
   let bars: { d: string; width: number }
   try {
     bars = code128Path(value)
@@ -150,7 +150,7 @@ export function ReceiptBody({ loan, kind, charges = [], renewals = [], printedAt
 }
 
 /** Sends just the receipt to the printer: the rest of the page is hidden while the print dialog is open. */
-function usePrintReceipt() {
+export function usePrintReceipt() {
   const [printing, setPrinting] = useState(false)
   useEffect(() => {
     if (!printing) return

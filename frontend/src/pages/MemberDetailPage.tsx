@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Ban, Mail, Pencil, Phone, Plus, RotateCcw, Trash2 } from 'lucide-react'
-import { finesApi, holdsApi, loansApi, usersApi } from '../api/endpoints'
+import { finesApi, holdsApi, loansApi, paymentsApi, usersApi } from '../api/endpoints'
 import type { Role, User, UserStatus } from '../api/types'
 import { ApiError, errorMessage } from '../api/client'
 import { useAuth } from '../hooks/auth'
@@ -14,6 +14,7 @@ import { ConfirmButton } from '../components/ConfirmButton'
 import { LoansTable } from '../components/LoansTable'
 import { HoldsTable } from '../components/HoldsTable'
 import { FinesTable } from '../components/FinesTable'
+import { PaymentsTable } from '../components/PaymentsTable'
 import { AddFineModal } from '../components/AddFineModal'
 import { LoanDetailModal } from '../components/LoanDetailModal'
 import { EligibilityPanel, MemberActivity, StatusModal } from '../components/MemberStanding'
@@ -132,6 +133,11 @@ export default function MemberDetailPage() {
   const fines = useQuery({
     queryKey: ['fines', 'member', memberId],
     queryFn: () => finesApi.list({ status: 'ALL', memberId, size: 100 }),
+  })
+  const payments = useQuery({
+    queryKey: ['payments', 'member', memberId],
+    queryFn: () => paymentsApi.list({ memberId, size: 50 }),
+    enabled: tab === 'fines',
   })
 
   if (member.isLoading) {
@@ -282,6 +288,12 @@ export default function MemberDetailPage() {
         {tab === 'holds' && (holds.data ? <HoldsTable holds={holds.data} staffActions emptyTitle="No active holds" /> : <Skeleton className="m-5 h-24" />)}
         {tab === 'fines' &&
           (fines.data ? <FinesTable fines={fines.data.content} staffActions emptyTitle="No fines" /> : <Skeleton className="m-5 h-24" />)}
+        {tab === 'fines' && payments.data && payments.data.totalElements > 0 && (
+          <section aria-label="Payment history" className="border-t border-slate-100 dark:border-slate-800">
+            <h3 className="px-5 pt-4 text-sm font-semibold text-slate-700 dark:text-slate-300">Payment history</h3>
+            <PaymentsTable payments={payments.data.content} showMember={false} empty="No payments" />
+          </section>
+        )}
         {tab === 'activity' && <MemberActivity memberId={m.id} />}
       </Card>
 

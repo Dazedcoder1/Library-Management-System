@@ -20,6 +20,7 @@ import { librarianRoutes } from './routes/librarian'
 import { dashboardRoutes } from './routes/dashboard'
 import { inventoryRoutes } from './routes/inventory'
 import { isbnRoutes } from './routes/isbn'
+import { fineRoutes } from './routes/fines'
 import { runJobs } from './jobs'
 
 /** The whole API as one Hono app. Neon runs it as a function; tests and `npm run dev` run it in Node. */
@@ -82,6 +83,7 @@ export function createApp(deps: Deps) {
   dashboardRoutes(app)
   inventoryRoutes(app)
   isbnRoutes(app)
+  fineRoutes(app)
 
   // Run by Neon's schedule trigger: reminders for due and overdue books, and expiry of uncollected holds.
   // It only does what is already due, so an extra call does no harm.

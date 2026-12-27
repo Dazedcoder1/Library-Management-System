@@ -28,7 +28,8 @@ interface LoanE {
   issuedBy?: number | null; returnedBy?: number | null; returnCondition?: 'GOOD' | 'DAMAGED' | 'LOST' | null; renewalLog?: RenewalE[]
 }
 interface HoldE { id: number; bookId: number; memberId: number; copyId: number | null; status: string; placedAt: number; readyAt: number | null; expiresAt: number | null }
-interface FineE { id: number; memberId: number; loanId: number | null; amount: number; reason: string; status: 'UNPAID' | 'PAID' | 'WAIVED'; note: string | null; createdAt: number; resolvedAt: number | null }
+interface FineE { id: number; memberId: number; loanId: number | null; amount: number; reason: string; status: 'UNPAID' | 'PAID' | 'WAIVED'; note: string | null; createdAt: number; resolvedAt: number | null; paidAmount?: number; resolvedBy?: number | null }
+interface PaymentE { id: number; fineId: number; memberId: number; amount: number; method: string; reference: string | null; balanceAfter: number; receivedBy: number | null; requestKey: string | null; paidAt: number }
 interface ReviewE { id: number; bookId: number; memberId: number; rating: number; comment: string | null; createdAt: number }
 interface NotificationE { id: number; userId: number; type: string; title: string; message: string; link: string | null; isRead: boolean; createdAt: number }
 interface ActivityE { id: number; actorId: number | null; actorName: string; action: string; details: string; createdAt: number; entityType?: 'BOOK' | 'MEMBER' | null; entityId?: number | null }
@@ -44,6 +45,7 @@ interface State {
   passwords: Record<string, string>
   progress: ProgressE[]; favorites: FavoriteE[]
   highlights: HighlightE[]; readingDays: Record<number, string[]>; challenges: ChallengeE[]
+  payments: PaymentE[]
 }
 
 const DEMO_PASSWORDS: Record<string, string> = {
@@ -116,6 +118,7 @@ function freshState(now = Date.now()): State {
     highlights: [],
     readingDays: {},
     challenges: [sampleChallenge()],
+    payments: [],
   }
 }
 
@@ -211,6 +214,7 @@ function db(): State {
   state.highlights ??= []
   state.readingDays ??= {}
   state.challenges ??= [sampleChallenge()]
+  state.payments ??= []
   return state
 }
 
@@ -346,8 +350,11 @@ function overdueFine(dueAt: number, at: number) {
   return money(maxFinePerLoan > 0 ? Math.min(raw, maxFinePerLoan) : raw)
 }
 
+/** What is still owed on a fine: nothing once it is paid or waived. */
+const fineBalance = (f: FineE) => (f.status === 'UNPAID' ? money(f.amount - (f.paidAmount ?? 0)) : 0)
+
 function unpaidTotal(memberId: number) {
-  return money(db().fines.filter((f) => f.memberId === memberId && f.status === 'UNPAID').reduce((a, f) => a + f.amount, 0))
+  return money(db().fines.filter((f) => f.memberId === memberId && f.status === 'UNPAID').reduce((a, f) => a + fineBalance(f), 0))
 }
 
 function borrowProblem(member: UserE): string | null {
@@ -523,9 +530,21 @@ function holdDto(h: HoldE) {
 function fineDto(f: FineE) {
   const loan = f.loanId ? db().loans.find((l) => l.id === f.loanId) : undefined
   const title = loan ? bookById(copyById(loan.copyId)!.bookId)!.title : null
+  const member = userById(f.memberId)!
   return {
-    id: f.id, memberId: f.memberId, memberName: userById(f.memberId)!.fullName, loanId: f.loanId, bookTitle: title,
-    amount: f.amount, reason: f.reason, status: f.status, note: f.note, createdAt: iso(f.createdAt), resolvedAt: iso(f.resolvedAt),
+    id: f.id, memberId: f.memberId, memberName: member.fullName, memberCard: member.cardNumber, loanId: f.loanId, bookTitle: title,
+    amount: f.amount, paidAmount: money(f.paidAmount ?? 0), balance: fineBalance(f), reason: f.reason, status: f.status, note: f.note,
+    createdAt: iso(f.createdAt), resolvedAt: iso(f.resolvedAt), resolvedByName: f.resolvedBy ? (userById(f.resolvedBy)?.fullName ?? null) : null,
+  }
+}
+
+function paymentDto(p: PaymentE) {
+  const f = db().fines.find((x) => x.id === p.fineId)!
+  const fine = fineDto(f)
+  return {
+    id: p.id, fineId: p.fineId, memberId: p.memberId, memberName: fine.memberName, memberCard: fine.memberCard, amount: p.amount,
+    method: p.method, reference: p.reference, balanceAfter: p.balanceAfter, fineAmount: f.amount, fineReason: f.reason, bookTitle: fine.bookTitle,
+    receivedByName: p.receivedBy ? (userById(p.receivedBy)?.fullName ?? null) : null, paidAt: iso(p.paidAt),
   }
 }
 
@@ -912,7 +931,7 @@ function dashboard() {
       dueToday: active.filter((l) => l.dueAt >= now && dayKey(l.dueAt) === today).length,
       holdsWaiting: s.holds.filter((h) => h.status === 'WAITING').length,
       holdsReady: s.holds.filter((h) => h.status === 'READY').length,
-      outstandingFines: money(s.fines.filter((f) => f.status === 'UNPAID').reduce((a, f) => a + f.amount, 0)),
+      outstandingFines: money(s.fines.filter((f) => f.status === 'UNPAID').reduce((a, f) => a + fineBalance(f), 0)),
     },
     loansByDay: days,
     popularBooks,
@@ -2038,15 +2057,75 @@ on('POST', '/holds/:id/checkout', (ctx, id) => {
 })
 
 // fines
+const FINE_REASONS = ['OVERDUE', 'LOST', 'DAMAGE', 'OTHER']
+const PAYMENT_METHODS = ['CASH', 'CARD', 'TRANSFER', 'OTHER']
+const FINE_SORTS: Record<string, (a: FineE, b: FineE) => number> = {
+  newest: (a, b) => b.createdAt - a.createdAt || b.id - a.id,
+  oldest: (a, b) => a.createdAt - b.createdAt || a.id - b.id,
+  largest: (a, b) => (b.amount - (b.paidAmount ?? 0)) - (a.amount - (a.paidAmount ?? 0)) || b.amount - a.amount || b.id - a.id,
+  member: (a, b) => lower(userById(a.memberId)!.fullName).localeCompare(lower(userById(b.memberId)!.fullName)) || b.createdAt - a.createdAt,
+}
+/** A typed amount in hundredths, or null when it isn't a plain amount with at most two decimals. */
+function readCents(v: unknown): number | null {
+  if (v === undefined || v === null || v === '') return null
+  const t = String(v).trim()
+  if (!/^-?\d{1,8}(\.\d{1,2}0*)?$/.test(t)) return NaN
+  return Math.round(Number(t) * 100)
+}
+on('GET', '/fines/summary', (ctx) => {
+  requireStaff(ctx)
+  const today = dayKey(Date.now())
+  const to = ctx.q.get('to') || today
+  const from = ctx.q.get('from') || dayKey(Date.now() - 29 * DAY)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw badRequest('Use a date like 2026-01-31.')
+  if (from > to) throw badRequest('The start date must be on or before the end date.')
+  const inRange = (t: number | null) => t != null && dayKey(t) >= from && dayKey(t) <= to
+  const s = db()
+  const owed = s.fines.filter((f) => f.status === 'UNPAID')
+  const sum = (rows: FineE[], by: (f: FineE) => number) => money(rows.reduce((a, f) => a + by(f), 0))
+  const legacy = s.fines.filter((f) => f.status === 'PAID' && !(f.paidAmount ?? 0) && inRange(f.resolvedAt))
+  const took = s.payments.filter((p) => inRange(p.paidAt))
+  const charged = s.fines.filter((f) => inRange(f.createdAt))
+  const waived = s.fines.filter((f) => f.status === 'WAIVED' && inRange(f.resolvedAt))
+  return {
+    from, to,
+    outstanding: { count: owed.length, amount: sum(owed, fineBalance) },
+    partlyPaid: owed.filter((f) => (f.paidAmount ?? 0) > 0).length,
+    outstandingOverdue: sum(owed.filter((f) => f.reason === 'OVERDUE'), fineBalance),
+    outstandingLost: sum(owed.filter((f) => f.reason === 'LOST'), fineBalance),
+    outstandingOther: sum(owed.filter((f) => f.reason !== 'OVERDUE' && f.reason !== 'LOST'), fineBalance),
+    charged: { count: charged.length, amount: sum(charged, (f) => f.amount) },
+    collected: { count: took.length + legacy.length, amount: money(took.reduce((a, p) => a + p.amount, 0) + legacy.reduce((a, f) => a + f.amount, 0)) },
+    paidInFull: s.fines.filter((f) => f.status === 'PAID' && inRange(f.resolvedAt)).length,
+    waived: { count: waived.length, amount: sum(waived, (f) => f.amount - (f.paidAmount ?? 0)) },
+  }
+})
 on('GET', '/fines', (ctx) => {
   requireStaff(ctx)
   const st = (ctx.q.get('status') ?? 'UNPAID').toUpperCase()
   const memberId = ctx.q.get('memberId')
+  const reason = (ctx.q.get('reason') ?? '').toUpperCase()
+  const q = lower(ctx.q.get('q')).trim()
+  const sort = ctx.q.get('sort') || 'newest'
+  if (!FINE_SORTS[sort]) throw badRequest('Sort by newest, oldest, largest or member.')
+  if (reason && !FINE_REASONS.includes(reason)) throw badRequest('Choose overdue, lost, damage or other.')
   const rows = db().fines
     .filter((f) => st === 'ALL' || f.status === (['UNPAID', 'PAID', 'WAIVED'].includes(st) ? st : 'UNPAID'))
     .filter((f) => !memberId || f.memberId === Number(memberId))
-    .sort((a, b) => b.createdAt - a.createdAt || b.id - a.id)
+    .filter((f) => !reason || f.reason === reason)
+    .filter((f) => {
+      if (!q) return true
+      const d = fineDto(f)
+      return [d.memberName, d.memberCard, d.bookTitle, d.note].some((x) => lower(x).includes(q))
+    })
+    .sort(FINE_SORTS[sort])
   return paginate(rows, ctx.q.get('page'), ctx.q.get('size'), fineDto)
+})
+on('GET', '/fines/:id', (ctx, id) => {
+  requireStaff(ctx)
+  const f = db().fines.find((x) => x.id === id)
+  if (!f) throw notFound('Fine')
+  return { fine: fineDto(f), payments: db().payments.filter((p) => p.fineId === id).sort((a, b) => a.paidAt - b.paidAt || a.id - b.id).map(paymentDto) }
 })
 on('POST', '/fines', (ctx) => {
   const v = requireStaff(ctx)
@@ -2057,34 +2136,86 @@ on('POST', '/fines', (ctx) => {
   if (ctx.body.memberId == null) errors.memberId = 'Choose a member'
   invalid(errors)
   const m = requireUser(Number(ctx.body.memberId))
+  if (m.id === v.id) throw forbidden('Another staff member has to add a charge to your own account.')
   const f = newFine(m.id, null, amount, String(ctx.body.reason), blankToNull(ctx.body.note))
   notify(m.id, 'FINE', 'A fine was added to your account', `${f.amount.toFixed(2)} ${db().settings.currency}${f.note ? ': ' + f.note : ''}`, '/account')
   record(v, 'FINE_ADDED', `charged ${m.fullName} ${f.amount.toFixed(2)} ${db().settings.currency}`, { type: 'MEMBER', id: m.id })
   return created(fineDto(f))
 })
-const requireUnpaid = (id: number) => {
+const findFine = (id: number) => {
   const f = db().fines.find((x) => x.id === id)
   if (!f) throw notFound('Fine')
-  if (f.status !== 'UNPAID') throw conflict('This fine is already settled.')
   return f
 }
 on('POST', '/fines/:id/pay', (ctx, id) => {
   const v = requireStaff(ctx)
-  const f = requireUnpaid(id)
-  f.status = 'PAID'
-  f.resolvedAt = Date.now()
-  record(v, 'FINE_PAID', `took a payment of ${f.amount.toFixed(2)} ${db().settings.currency} from ${userById(f.memberId)!.fullName}`, { type: 'MEMBER', id: f.memberId })
-  return fineDto(f)
+  const f = findFine(id)
+  const s = db()
+  const key = blankToNull(ctx.body.requestKey)
+  if (key) {
+    const earlier = s.payments.find((p) => p.requestKey === key)
+    if (earlier) {
+      if (earlier.fineId !== id) throw conflict('This payment was already used for another fine.')
+      return { fine: fineDto(f), payment: paymentDto(earlier) }
+    }
+  }
+  const cents = readCents(ctx.body.amount)
+  if (cents !== null && (Number.isNaN(cents) || cents <= 0)) invalid({ amount: 'Enter an amount above zero' })
+  const method = ctx.body.method == null || ctx.body.method === '' ? 'CASH' : String(ctx.body.method)
+  if (!PAYMENT_METHODS.includes(method)) throw badRequest("The request couldn't be read. Please check the values and try again.")
+  if (f.status !== 'UNPAID') throw conflict('This fine is already settled.')
+  const owed = Math.round(fineBalance(f) * 100)
+  const paying = cents ?? owed
+  if (paying > owed) invalid({ amount: `Only ${(owed / 100).toFixed(2)} ${s.settings.currency} is still owed on this fine.` })
+  const left = owed - paying
+  const p: PaymentE = {
+    id: nextId(s.payments), fineId: f.id, memberId: f.memberId, amount: paying / 100, method, reference: blankToNull(ctx.body.reference),
+    balanceAfter: left / 100, receivedBy: v.id, requestKey: key, paidAt: Date.now(),
+  }
+  s.payments.push(p)
+  f.paidAmount = money((f.paidAmount ?? 0) + paying / 100)
+  const name = userById(f.memberId)!.fullName
+  if (left === 0) {
+    f.status = 'PAID'
+    f.resolvedAt = p.paidAt
+    f.resolvedBy = v.id
+    record(v, 'FINE_PAID', `took a payment of ${p.amount.toFixed(2)} ${s.settings.currency} from ${name}`, { type: 'MEMBER', id: f.memberId })
+  } else {
+    record(v, 'FINE_PAID', `took a part payment of ${p.amount.toFixed(2)} ${s.settings.currency} from ${name}, ${p.balanceAfter.toFixed(2)} ${s.settings.currency} still owed`, { type: 'MEMBER', id: f.memberId })
+  }
+  return { fine: fineDto(f), payment: paymentDto(p) }
 })
 on('POST', '/fines/:id/waive', (ctx, id) => {
   const v = requireStaff(ctx)
-  const f = requireUnpaid(id)
+  const f = findFine(id)
+  if (f.status !== 'UNPAID') throw conflict('This fine is already settled.')
+  if (f.memberId === v.id) throw forbidden('Another staff member has to waive a fine on your own account.')
+  const left = fineBalance(f)
   f.status = 'WAIVED'
   f.resolvedAt = Date.now()
+  f.resolvedBy = v.id
   const note = blankToNull(ctx.body.note)
   if (note) f.note = note
-  record(v, 'FINE_WAIVED', `waived a fine of ${f.amount.toFixed(2)} ${db().settings.currency} for ${userById(f.memberId)!.fullName}`, { type: 'MEMBER', id: f.memberId })
+  const cur = db().settings.currency
+  const part = (f.paidAmount ?? 0) > 0 ? ` (the rest of ${f.amount.toFixed(2)} ${cur})` : ''
+  record(v, 'FINE_WAIVED', `waived ${left.toFixed(2)} ${cur}${part} for ${userById(f.memberId)!.fullName}${note ? `: ${note}` : ''}`, { type: 'MEMBER', id: f.memberId })
   return fineDto(f)
+})
+on('GET', '/payments', (ctx) => {
+  requireStaff(ctx)
+  const memberId = ctx.q.get('memberId')
+  const rows = db().payments.filter((p) => !memberId || p.memberId === Number(memberId)).sort((a, b) => b.paidAt - a.paidAt || b.id - a.id)
+  return paginate(rows, ctx.q.get('page'), ctx.q.get('size'), paymentDto)
+})
+on('GET', '/payments/:id', (ctx, id) => {
+  const v = requireViewer(ctx)
+  const p = db().payments.find((x) => x.id === id)
+  if (!p || (!isStaff(v) && p.memberId !== v.id)) throw notFound('Payment')
+  return paymentDto(p)
+})
+on('GET', '/me/payments', (ctx) => {
+  const v = requireViewer(ctx)
+  return db().payments.filter((p) => p.memberId === v.id).sort((a, b) => b.paidAt - a.paidAt || b.id - a.id).slice(0, 100).map(paymentDto)
 })
 
 // me

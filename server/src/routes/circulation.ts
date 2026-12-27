@@ -23,7 +23,6 @@ const HOLD_SORTS: Record<string, string> = {
   book: 'lower(b.title), h.placed_at, h.id',
 }
 
-const FINE_REASONS = ['OVERDUE', 'LOST', 'DAMAGE', 'OTHER'] as const
 const days = (n: number) => `${n}${n === 1 ? ' day' : ' days'}`
 
 async function lockUser(db: Db, id: number) {
@@ -97,7 +96,7 @@ async function lend(db: Db, member: User, copyId: number, actor: User, s: Settin
   return loan!.id
 }
 
-async function newFine(db: Db, memberId: number, loanId: number | null, cents: number, reason: string, note: string | null, now: Date) {
+export async function newFine(db: Db, memberId: number, loanId: number | null, cents: number, reason: string, note: string | null, now: Date) {
   const r = await one<{ id: number }>(db,
     "insert into fines (member_id, loan_id, amount, reason, status, note, created_at) values ($1, $2, $3, $4, 'UNPAID', $5, $6) returning id",
     [memberId, loanId, money(cents), reason, note, now])
@@ -702,93 +701,6 @@ export function circulationRoutes(app: Hono<AppEnv>) {
       return loanById(tx, loanId, s, now())
     })
     return c.json(loan, 201)
-  })
-
-  // ---- fines ----
-
-  app.get('/api/fines', async (c) => {
-    staff(c)
-    const { db } = deps(c)
-    const st = (c.req.query('status') ?? 'UNPAID').toUpperCase()
-    const memberId = intParam(c.req.query('memberId'), null)
-    const pageNo = Math.max(intParam(c.req.query('page'), 0), 0)
-    const size = clamp(intParam(c.req.query('size'), 20))
-    const where: string[] = []
-    const params: unknown[] = []
-    if (st !== 'ALL') {
-      params.push(['UNPAID', 'PAID', 'WAIVED'].includes(st) ? st : 'UNPAID')
-      where.push(`f.status = $${params.length}`)
-    }
-    if (memberId !== null) {
-      params.push(memberId)
-      where.push(`f.member_id = $${params.length}`)
-    }
-    const filter = where.length ? ` where ${where.join(' and ')}` : ''
-    const total = await count(db, `select count(*) as n from fines f${filter}`, params)
-    const rows = await db.query(`${FINE_SELECT}${filter} order by f.created_at desc, f.id desc limit ${size} offset ${pageNo * size}`, params)
-    return c.json(page(rows.map(fineDto), pageNo, size, total))
-  })
-
-  app.post('/api/fines', async (c) => {
-    const actor = staff(c)
-    const { db, now } = deps(c)
-    const v = new Check(await readJson(c))
-    const memberId = v.int('memberId', { required: 'Choose a member' })
-    const amount = v.money('amount', { required: 'Enter an amount', min: 0.01, minMsg: 'Enter an amount above zero' })
-    const reason = v.oneOf('reason', FINE_REASONS, 'Choose a reason')
-    const note = v.str('note', { max: 500 })
-    v.done()
-    const fine = await db.tx(async (tx) => {
-      const member = await one<User>(tx, 'select * from users where id = $1', [memberId])
-      if (!member) throw notFound('Member')
-      const at = now()
-      const cleanNote = blankToNull(note)
-      const id = await newFine(tx, member.id, null, amount!, reason!, cleanNote, at)
-      const s = await loadSettings(tx)
-      await notify(tx, member.id, 'FINE', 'New charge on your account',
-        `A charge of ${money(amount!)} ${s.currency} was added${cleanNote === null ? '.' : `: ${cleanNote}`}`, '/account', at)
-      await record(tx, actor, 'FINE_ADDED', `charged ${member.full_name} ${money(amount!)} ${s.currency}`, at, { type: 'MEMBER', id: member.id })
-      return fineById(tx, id)
-    })
-    return c.json(fine, 201)
-  })
-
-  async function settle(db: Db, id: number, actor: User, how: 'PAID' | 'WAIVED', note: string | null, now: Date) {
-    return db.tx(async (tx) => {
-      const f = await one(tx, 'select f.*, u.full_name from fines f join users u on u.id = f.member_id where f.id = $1 for update of f', [id])
-      if (!f) throw notFound('Fine')
-      if (f.status !== 'UNPAID') throw conflict('This fine is already settled.')
-      const s = await loadSettings(tx)
-      const amount = money(Math.round(Number(f.amount) * 100))
-      if (how === 'PAID') {
-        await tx.query("update fines set status = 'PAID', resolved_at = $2 where id = $1", [id, now])
-        await record(tx, actor, 'FINE_PAID', `took a payment of ${amount} ${s.currency} from ${f.full_name}`, now, { type: 'MEMBER', id: f.member_id })
-      } else {
-        await tx.query("update fines set status = 'WAIVED', resolved_at = $2, note = coalesce($3, note) where id = $1",
-          [id, now, note !== null && note.trim() !== '' ? note.trim() : null])
-        await record(tx, actor, 'FINE_WAIVED', `waived a fine of ${amount} ${s.currency} for ${f.full_name}`, now, { type: 'MEMBER', id: f.member_id })
-      }
-      return fineById(tx, id)
-    })
-  }
-
-  app.post('/api/fines/:id/pay', async (c) => {
-    const actor = staff(c)
-    const { db, now } = deps(c)
-    return c.json(await settle(db, idParam(c.req.param('id')), actor, 'PAID', null, now()))
-  })
-
-  app.post('/api/fines/:id/waive', async (c) => {
-    const actor = staff(c)
-    const { db, now } = deps(c)
-    const body = await readJson(c)
-    let note: string | null = null
-    if (body !== null) {
-      const v = new Check(body)
-      note = v.str('note', { max: 500 })
-      v.done()
-    }
-    return c.json(await settle(db, idParam(c.req.param('id')), actor, 'WAIVED', note, now()))
   })
 
   // ---- my account ----

@@ -265,6 +265,37 @@ describe('demo server', () => {
     expect((await call('POST', '/holds/expire', member)).status).toBe(403)
   })
 
+  it('takes part payments with receipts, refuses overpayment and repeats, and sums the period', async () => {
+    const admin = await login('admin@library.local', 'admin123')
+    const member = await login('member@library.local', 'member123')
+    const riya = (await call('GET', '/auth/me', member)).body
+    const fine = (await call('POST', '/fines', admin, { memberId: riya.id, amount: 10.3, reason: 'DAMAGE', note: 'Demo test' })).body
+    expect(fine).toMatchObject({ balance: 10.3, paidAmount: 0, memberCard: riya.cardNumber })
+    expect((await call('POST', `/fines/${fine.id}/pay`, admin, { amount: 11 })).status).toBe(400)
+    expect((await call('POST', `/fines/${fine.id}/pay`, admin, { amount: -2 })).status).toBe(400)
+    const part = (await call('POST', `/fines/${fine.id}/pay`, admin, { amount: 0.3, method: 'CARD', requestKey: 'k1' })).body
+    expect(part.fine.balance).toBe(10)
+    expect(part.payment).toMatchObject({ amount: 0.3, method: 'CARD', balanceAfter: 10, receivedByName: 'Library Admin' })
+    const again = (await call('POST', `/fines/${fine.id}/pay`, admin, { amount: 0.3, requestKey: 'k1' })).body
+    expect(again.payment.id).toBe(part.payment.id)
+    expect((await call('GET', `/fines/${fine.id}`, admin)).body.payments).toHaveLength(1)
+    expect((await call('GET', `/payments/${part.payment.id}`, member)).status).toBe(200)
+
+    const before = (await call('GET', '/fines/summary', admin)).body
+    const rest = (await call('POST', `/fines/${fine.id}/pay`, admin, {})).body
+    expect(rest.fine).toMatchObject({ status: 'PAID', balance: 0 })
+    const after = (await call('GET', '/fines/summary', admin)).body
+    expect(after.collected.amount).toBeCloseTo(before.collected.amount + 10, 2)
+    expect((await call('GET', `/fines?status=PAID&q=${encodeURIComponent('Demo test')}`, admin)).body.totalElements).toBe(1)
+    expect((await call('GET', '/fines?sort=random', admin)).status).toBe(400)
+
+    const librarian = await login('librarian@library.local', 'librarian123')
+    const me = (await call('GET', '/auth/me', librarian)).body
+    const own = (await call('POST', '/fines', admin, { memberId: me.id, amount: 2, reason: 'OTHER' })).body
+    expect((await call('POST', `/fines/${own.id}/waive`, librarian, {})).status).toBe(403)
+    expect((await call('POST', `/fines/${own.id}/waive`, admin, { note: 'ok' })).body.status).toBe('WAIVED')
+  })
+
   it('looks up an ISBN from the browser and points out a book already saved under it', async () => {
     const asked: string[] = []
     vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
