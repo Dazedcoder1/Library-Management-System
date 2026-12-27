@@ -11,6 +11,7 @@ import {
 } from '../lib/transactionFilters'
 import { LoanDetailModal } from './LoanDetailModal'
 import { LoansTable } from './LoansTable'
+import { ScanButton } from './ScanButton'
 import { Pagination } from './Pagination'
 import { Button, Card, EmptyState, Field, Input, Select, Skeleton, Tabs } from './ui'
 
@@ -86,16 +87,19 @@ export function TransactionHistory() {
           <Tabs value={f.tab} onChange={(v) => update({ tab: v })} items={TABS} />
         </div>
         <div className="flex flex-col gap-2 sm:flex-row">
-          <div className="relative min-w-0 flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
-            <Input
-              type="search"
-              aria-label="Search loans"
-              placeholder="Title, member, card, barcode or TX- reference"
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              className="pl-9"
-            />
+          <div className="flex min-w-0 flex-1 gap-2">
+            <div className="relative min-w-0 flex-1">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
+              <Input
+                type="search"
+                aria-label="Search loans"
+                placeholder="Title, member, card, barcode or TX- reference"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                className="pl-9"
+              />
+            </div>
+            <ScanButton onScan={(code) => setQ(code.trim())} label="Scan a receipt or barcode" />
           </div>
           <div className="relative sm:w-52">
             <ArrowDownUp className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />

@@ -6,7 +6,7 @@ import { errorMessage } from '../api/client'
 import { useMoney } from '../hooks/settings'
 import { formatDate, formatDateTime } from '../lib/format'
 import { Modal } from './Modal'
-import { PrintReceiptButton, txRef } from './Receipt'
+import { PrintReceiptButton, receiptKindFor, txRef } from './Receipt'
 import { LoanStatusBadge } from './StatusBadge'
 import { Button, EmptyState, Skeleton } from './ui'
 
@@ -33,7 +33,9 @@ export function LoanDetailModal({ loanId, onClose }: { loanId: number | null; on
           <Button variant="outline" onClick={onClose}>
             Close
           </Button>
-          {l && <PrintReceiptButton loan={l} kind={l.status === 'ACTIVE' ? 'ISSUE' : 'RETURN'} charges={l.fines} size="md" variant="secondary" />}
+          {l && (
+            <PrintReceiptButton loan={l} kind={receiptKindFor(l, l.renewalHistory)} charges={l.fines} renewals={l.renewalHistory} size="md" variant="secondary" />
+          )}
         </>
       }
     >
