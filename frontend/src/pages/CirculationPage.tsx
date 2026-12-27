@@ -215,6 +215,7 @@ function CheckoutPanel({ initialBarcode, autoFocus }: { initialBarcode: string; 
           </div>
           <ScanButton
             label="Scan the library card"
+            expect="card"
             onScan={(code) => {
               setCard(code.toUpperCase())
               setPreview(null)
@@ -247,6 +248,7 @@ function CheckoutPanel({ initialBarcode, autoFocus }: { initialBarcode: string; 
           </div>
           <ScanButton
             label="Scan the copy's barcode"
+            expect="copy"
             onScan={(code) => {
               setBarcode(code.toUpperCase())
               setPreview(null)
@@ -456,6 +458,7 @@ function ReturnPanel({ autoFocus }: { autoFocus?: boolean }) {
           </div>
           <ScanButton
             label="Scan the copy to return"
+            expect="copy"
             onScan={(code) => {
               setBarcode(code.toUpperCase())
               reset()
