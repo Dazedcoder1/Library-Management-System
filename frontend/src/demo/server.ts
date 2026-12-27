@@ -18,7 +18,7 @@ type Role = 'ADMIN' | 'LIBRARIAN' | 'MEMBER'
 
 interface UserE { id: number; email: string; fullName: string; phone: string | null; role: Role; cardNumber: string; status: 'ACTIVE' | 'SUSPENDED'; createdAt: number; readingGoal?: number | null }
 interface BookE { id: number; isbn: string | null; title: string; subtitle: string | null; authors: string; publisher: string | null; publishedYear: number | null; genre: string | null; language: string | null; pages: number | null; description: string | null; coverUrl: string | null; readUrl?: string | null; price?: number | null; buyUrl?: string | null; tags: string | null; loanCount: number; ratingAvg: number; ratingCount: number; createdAt: number; updatedAt: number }
-interface CopyE { id: number; bookId: number; barcode: string; status: string; shelfLocation: string | null; acquiredAt: number }
+interface CopyE { id: number; bookId: number; barcode: string; status: string; shelfLocation: string | null; acquiredAt: number; condition?: string }
 interface RenewalE { at: number; by: number | null; oldDueAt: number; newDueAt: number }
 interface LoanE {
   id: number; copyId: number; memberId: number; checkedOutAt: number; dueAt: number; returnedAt: number | null; renewals: number
@@ -515,7 +515,7 @@ function reviewDto(r: ReviewE, viewer: UserE | null) {
 
 function copyDto(c: CopyE) {
   const loan = c.status === 'ON_LOAN' ? db().loans.find((l) => l.copyId === c.id && l.status === 'ACTIVE') : undefined
-  return { id: c.id, barcode: c.barcode, status: c.status, shelfLocation: c.shelfLocation, acquiredAt: iso(c.acquiredAt), dueAt: iso(loan?.dueAt) }
+  return { id: c.id, barcode: c.barcode, status: c.status, shelfLocation: c.shelfLocation, condition: c.condition ?? 'GOOD', acquiredAt: iso(c.acquiredAt), dueAt: iso(loan?.dueAt) }
 }
 
 function bookSummary(b: BookE) {
@@ -803,7 +803,7 @@ function exportCsv() {
   return '﻿' + lines.join('\r\n') + '\r\n'
 }
 
-function importCsv(text: string, actor: UserE) {
+function importCsv(text: string, actor: UserE, dryRun = false) {
   const rows = parseCsv(text.replace(/^﻿/, ''))
   if (!rows.length) throw badRequest('The file is empty.')
   const header = rows[0].map((h) => h.trim())
@@ -813,6 +813,7 @@ function importCsv(text: string, actor: UserE) {
   let skipped = 0
   const errors: string[] = []
   const s = db()
+  const before = { books: s.books.length, copies: s.copies.length }
   rows.slice(1).forEach((r, i) => {
     const get = (name: string) => { const c = col(name); return c >= 0 ? (r[c] ?? '').trim() : '' }
     const line = i + 2
@@ -834,6 +835,12 @@ function importCsv(text: string, actor: UserE) {
       if (errors.length < 50) errors.push(`Row ${line}: ${msg}`)
     }
   })
+  if (dryRun) {
+    // Only checking: put the catalogue back as it was.
+    s.books.length = before.books
+    s.copies.length = before.copies
+    return { imported, skipped, errors, dryRun: true }
+  }
   record(actor, 'IMPORT', `imported ${imported} ${imported === 1 ? 'book' : 'books'} from a CSV file`)
   return { imported, skipped, errors }
 }
@@ -1187,7 +1194,7 @@ on('POST', '/books/import', async (ctx) => {
   const v = requireStaff(ctx)
   const file = ctx.form?.get('file')
   if (!(file instanceof Blob)) throw badRequest('Choose a CSV file to import.')
-  return importCsv(await file.text(), v)
+  return importCsv(await file.text(), v, ctx.q.get('dryRun') === 'true')
 })
 on('GET', '/books/:id', (ctx, id) => bookDetail(requireBook(id), ctx.viewer))
 on('GET', '/books/:id/similar', (_ctx, id) => {
@@ -1295,7 +1302,145 @@ on('PATCH', '/copies/:id', (ctx, id) => {
     if (status === 'AVAILABLE') releaseCopy(c)
   }
   if ('shelfLocation' in ctx.body) c.shelfLocation = blankToNull(ctx.body.shelfLocation)
+  if (ctx.body.condition !== undefined && ctx.body.condition !== null) {
+    if (!COPY_CONDITIONS.includes(String(ctx.body.condition))) throw badRequest("The request couldn't be read. Please check the values and try again.")
+    c.condition = String(ctx.body.condition)
+  }
   return copyDto(c)
+})
+
+// inventory
+const COPY_CONDITIONS = ['NEW', 'GOOD', 'FAIR', 'POOR']
+const UNREADABLE = "The request couldn't be read. Please check the values and try again."
+
+function inventoryCopy(c: CopyE) {
+  const b = bookById(c.bookId)!
+  return {
+    ...copyDto(c),
+    bookId: b.id, bookTitle: b.title, bookAuthors: b.authors, isbn: b.isbn, genre: b.genre,
+    loanCount: db().loans.filter((l) => l.copyId === c.id).length,
+  }
+}
+
+function filteredCopies(q: URLSearchParams) {
+  let rows = db().copies.filter((c) => bookById(c.bookId))
+  const text = q.get('q')?.trim().toLowerCase()
+  if (text) {
+    for (const word of text.split(/\s+/).slice(0, 8)) {
+      rows = rows.filter((c) => {
+        const b = bookById(c.bookId)!
+        return [c.barcode, b.title, b.authors, b.isbn].some((f) => lower(f).includes(word))
+      })
+    }
+  }
+  const status = q.get('status')
+  if (status) {
+    if (!COPY_STATUSES.includes(status)) throw badRequest(UNREADABLE)
+    rows = rows.filter((c) => c.status === status)
+  }
+  const condition = q.get('condition')
+  if (condition) {
+    if (!COPY_CONDITIONS.includes(condition)) throw badRequest(UNREADABLE)
+    rows = rows.filter((c) => (c.condition ?? 'GOOD') === condition)
+  }
+  const shelf = q.get('shelf')?.trim().toLowerCase()
+  if (shelf) rows = rows.filter((c) => lower(c.shelfLocation).includes(shelf))
+  const genre = q.get('genre')?.trim().toLowerCase()
+  if (genre) rows = rows.filter((c) => lower(bookById(c.bookId)!.genre) === genre)
+  return rows
+}
+
+on('GET', '/inventory/summary', (ctx) => {
+  requireStaff(ctx)
+  const s = db()
+  const byStatus = Object.fromEntries(COPY_STATUSES.map((k) => [k, 0])) as Record<string, number>
+  const byCondition = Object.fromEntries(COPY_CONDITIONS.map((k) => [k, 0])) as Record<string, number>
+  for (const c of s.copies) {
+    byStatus[c.status] = (byStatus[c.status] ?? 0) + 1
+    if (c.status !== 'LOST' && c.status !== 'WITHDRAWN') byCondition[c.condition ?? 'GOOD'] += 1
+  }
+  return { titles: s.books.length, copies: s.copies.length, byStatus, byCondition }
+})
+on('GET', '/copies', (ctx) => {
+  requireStaff(ctx)
+  const rows = filteredCopies(ctx.q)
+  const title = (c: CopyE) => bookById(c.bookId)!.title
+  const sorts: Record<string, (a: CopyE, b: CopyE) => number> = {
+    title: (a, b) => titleOrder.compare(title(a), title(b)) || a.id - b.id,
+    barcode: (a, b) => a.barcode.localeCompare(b.barcode) || a.id - b.id,
+    shelf: (a, b) => (a.shelfLocation ?? '~').localeCompare(b.shelfLocation ?? '~') || titleOrder.compare(title(a), title(b)),
+    newest: (a, b) => b.acquiredAt - a.acquiredAt || b.id - a.id,
+    oldest: (a, b) => a.acquiredAt - b.acquiredAt || a.id - b.id,
+    status: (a, b) => a.status.localeCompare(b.status) || titleOrder.compare(title(a), title(b)),
+  }
+  const sort = sorts[ctx.q.get('sort') ?? 'title']
+  if (!sort) throw badRequest(UNREADABLE)
+  return paginate([...rows].sort(sort), ctx.q.get('page'), ctx.q.get('size') ?? 20, inventoryCopy)
+})
+on('GET', '/copies/export', (ctx) => {
+  requireStaff(ctx)
+  const rows = filteredCopies(ctx.q).sort((a, b) => titleOrder.compare(bookById(a.bookId)!.title, bookById(b.bookId)!.title))
+  const lines = ['barcode,title,authors,isbn,genre,status,condition,shelfLocation,acquiredAt,timesLent']
+  for (const c of rows) {
+    const x = inventoryCopy(c)
+    lines.push([x.barcode, x.bookTitle, x.bookAuthors, x.isbn, x.genre, x.status, x.condition, x.shelfLocation, x.acquiredAt, x.loanCount].map(quote).join(','))
+  }
+  return new Response('\ufeff' + lines.join('\r\n') + '\r\n', { status: 200, headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="shelfwise-copies.csv"' } })
+})
+on('GET', '/copies/:id/loans', (ctx, id) => {
+  requireStaff(ctx)
+  if (!copyById(id)) throw notFound('Copy')
+  return db().loans
+    .filter((l) => l.copyId === id)
+    .sort((a, b) => b.checkedOutAt - a.checkedOutAt || b.id - a.id)
+    .slice(0, 100)
+    .map((l) => {
+      const m = userById(l.memberId)
+      return {
+        id: l.id, memberId: l.memberId, memberName: m?.fullName ?? 'Former member', memberCard: m?.cardNumber ?? '',
+        checkedOutAt: iso(l.checkedOutAt), dueAt: iso(l.dueAt), returnedAt: iso(l.returnedAt), status: l.status, returnCondition: l.returnCondition ?? null,
+      }
+    })
+})
+on('POST', '/copies/bulk', (ctx) => {
+  const actor = requireStaff(ctx)
+  const raw = ctx.body.ids
+  if (!Array.isArray(raw) || raw.some((x) => typeof x !== 'number' || !Number.isInteger(x) || x < 1)) throw badRequest(UNREADABLE)
+  const ids = [...new Set(raw as number[])]
+  const status = ctx.body.status as string | undefined
+  const condition = ctx.body.condition as string | undefined
+  if (status && !['AVAILABLE', 'DAMAGED', 'WITHDRAWN'].includes(status)) throw badRequest(UNREADABLE)
+  if (condition && !COPY_CONDITIONS.includes(condition)) throw badRequest(UNREADABLE)
+  const shelf = blankToNull(ctx.body.shelfLocation)
+  const clearShelf = ctx.body.clearShelf === true
+  if (ids.length === 0) invalid({ ids: 'Choose at least one copy' })
+  if (ids.length > 200) invalid({ ids: 'Change at most 200 copies at once' })
+  if (!status && !condition && !shelf && !clearShelf) invalid({ ids: 'Choose a change to make' })
+  const copies = ids.map((i) => copyById(i))
+  if (copies.some((c) => !c)) throw notFound('Copy')
+  const list = copies as CopyE[]
+  if (status) {
+    const onLoan = list.filter((c) => c.status === 'ON_LOAN')
+    if (onLoan.length) {
+      const one = onLoan.length === 1
+      throw conflict(`${one ? 'Copy' : 'Copies'} ${onLoan.slice(0, 5).map((c) => c.barcode).join(', ')}${onLoan.length > 5 ? ' and more' : ''} ${one ? 'is' : 'are'} on loan. Return ${one ? 'it' : 'them'} first, or leave ${one ? 'it' : 'them'} out of the selection.`)
+    }
+  }
+  for (const c of list) {
+    if (status && status !== c.status) {
+      if (c.status === 'ON_HOLD_SHELF') {
+        const h = db().holds.find((x) => x.copyId === c.id && x.status === 'READY')
+        if (h) { h.status = 'WAITING'; h.copyId = null; h.readyAt = null; h.expiresAt = null }
+      }
+      c.status = status
+      if (status === 'AVAILABLE') releaseCopy(c)
+    }
+    if (shelf || clearShelf) c.shelfLocation = clearShelf ? null : shelf
+    if (condition) c.condition = condition
+  }
+  const parts = [status && `marked as ${status.toLowerCase()}`, (shelf || clearShelf) && (clearShelf ? 'shelf cleared' : `moved to shelf ${shelf}`), condition && `noted as in ${condition.toLowerCase()} condition`].filter(Boolean)
+  record(actor, 'COPIES_UPDATED', `updated ${list.length} ${list.length === 1 ? 'copy' : 'copies'}: ${parts.join(', ')}`)
+  return { updated: list.length }
 })
 on('DELETE', '/copies/:id', (ctx, id) => {
   requireStaff(ctx)

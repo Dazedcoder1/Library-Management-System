@@ -47,13 +47,55 @@ export interface Page<T> {
 
 export type CopyStatus = 'AVAILABLE' | 'ON_LOAN' | 'ON_HOLD_SHELF' | 'DAMAGED' | 'LOST' | 'WITHDRAWN'
 
+/** How worn a physical copy is. Whether it can be lent is its status, kept apart from this. */
+export type CopyCondition = 'NEW' | 'GOOD' | 'FAIR' | 'POOR'
+
 export interface Copy {
   id: number
   barcode: string
   status: CopyStatus
   shelfLocation: string | null
+  condition: CopyCondition
   acquiredAt: string
   dueAt?: string | null
+}
+
+/** A copy in the inventory list, with the book it belongs to. */
+export interface InventoryCopy extends Copy {
+  bookId: number
+  bookTitle: string
+  bookAuthors: string
+  isbn: string | null
+  genre: string | null
+  loanCount: number
+}
+
+export interface InventorySummary {
+  titles: number
+  copies: number
+  byStatus: Record<CopyStatus, number>
+  byCondition: Record<CopyCondition, number>
+}
+
+/** One loan in a copy's lending history. */
+export interface CopyLoan {
+  id: number
+  memberId: number
+  memberName: string
+  memberCard: string
+  checkedOutAt: string
+  dueAt: string
+  returnedAt: string | null
+  status: LoanStatus
+  returnCondition: ReturnCondition | null
+}
+
+export interface BulkCopyChange {
+  ids: number[]
+  shelfLocation?: string
+  clearShelf?: boolean
+  condition?: CopyCondition
+  status?: 'AVAILABLE' | 'DAMAGED' | 'WITHDRAWN'
 }
 
 export interface BookSummary {
@@ -518,6 +560,8 @@ export interface ImportResult {
   imported: number
   skipped: number
   errors: string[]
+  /** Set when the file was only checked: nothing was saved. */
+  dryRun?: boolean
 }
 
 export interface LibrarianStatus {

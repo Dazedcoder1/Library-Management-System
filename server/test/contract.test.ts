@@ -204,6 +204,18 @@ describe('answers match what the website expects', () => {
     shaped('StorageStatus', ok(await lib.get('/admin/storage', lib.admin)))
   })
 
+  it('for the inventory pages', async () => {
+    const book = await lib.newBook('Emma', 'Jane Austen', 'Classics', 2)
+    const m = await lib.newMember('Reader')
+    const loan = ok(await lib.post('/loans/checkout', lib.admin, { cardNumber: m.card, barcode: book.copies[0].barcode }), 201)
+    ok(await lib.post(`/loans/${loan.id}/return`, lib.admin))
+    shaped('InventorySummary', ok(await lib.get('/inventory/summary', lib.admin)))
+    pageOf('InventoryCopy', ok(await lib.get('/copies', lib.admin)))
+    ok(await lib.get(`/copies/${book.copies[0].id}/loans`, lib.admin)).forEach((l: unknown) => shaped('CopyLoan', l))
+    shaped('Copy', ok(await lib.patch(`/copies/${book.copies[1].id}`, lib.admin, { condition: 'NEW' })))
+    shaped('ImportResult', ok(await lib.upload('/books/import?dryRun=true', lib.admin, 'b.csv', 'title,authors\nNew,Someone\n')))
+  })
+
   it('for errors', async () => {
     const err = ok(await lib.post('/auth/register', null, { fullName: '', email: 'x', password: 'y' }), 400)
     shaped('ApiErrorBody', err)

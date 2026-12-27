@@ -1,4 +1,4 @@
-import type { CopyStatus, FineStatus, HoldStatus, Loan, UserStatus } from '../api/types'
+import type { CopyCondition, CopyStatus, FineStatus, HoldStatus, Loan, UserStatus } from '../api/types'
 import { Badge } from './ui'
 import { titleCase } from '../lib/format'
 
@@ -10,6 +10,9 @@ const copyTone: Record<CopyStatus, 'green' | 'blue' | 'violet' | 'amber' | 'red'
   LOST: 'red',
   WITHDRAWN: 'gray',
 }
+
+/** How worn a copy is, in words. */
+export const CONDITION_LABEL: Record<CopyCondition, string> = { NEW: 'New', GOOD: 'Good', FAIR: 'Fair', POOR: 'Poor' }
 
 export function CopyStatusBadge({ status }: { status: CopyStatus }) {
   return <Badge tone={copyTone[status]}>{status === 'ON_HOLD_SHELF' ? 'On hold shelf' : titleCase(status)}</Badge>

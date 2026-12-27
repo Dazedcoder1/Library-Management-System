@@ -74,7 +74,7 @@ These accounts exist only in the demo. A real library starts with no accounts an
 
 ### For librarians: the workspace
 
-- **Navigation:** a grouped sidebar you can collapse, breadcrumbs, a command palette (Ctrl+K or ⌘K) and keyboard shortcuts. Press `g` then a letter to jump (`g o` Overview, `g c` Circulation desk, `g i` Book inventory, `g m` Members, `g r` Reservations, `g f` Fines), and `?` to list them all.
+- **Navigation:** a grouped sidebar you can collapse, breadcrumbs, a command palette (Ctrl+K or ⌘K) and keyboard shortcuts. Press `g` then a letter to jump (`g o` Overview, `g c` Circulation desk, `g i` Book inventory, `g k` Manage copies, `g m` Members, `g r` Reservations, `g f` Fines), and `?` to list them all.
 - **Overview dashboard:**
   - 10 key numbers, each with a plain definition: titles, physical copies, available copies, titles on loan, active loans, overdue loans, pending reservations, ready for pickup, registered members and outstanding fines.
   - Analytics for the last 7, 30 or 90 days, 12 months or any dates you pick, filtered by genre. Charts cover checkouts and returns, overdue loans, popular books, active members, genres, copies by status and books with the longest hold queues. Every chart has a table version for screen readers.
@@ -95,7 +95,8 @@ These accounts exist only in the demo. A real library starts with no accounts an
 - **Book inventory:** a catalogue editor with ISBN lookup from Open Library, cover uploads, book files (PDF, EPUB or text, up to 50 MB) for members to download, and copies with barcodes, shelf locations and statuses.
 - **Members:** search, borrowing history, fines, and suspend or reactivate.
 - **Reservations** and **fines:** hold queues, overdue fines per day with a cap per loan, lost-item fees, manual charges, payments and waivers with a note.
-- **CSV import and export** of the catalogue.
+- **Manage copies:** every physical copy in one list, apart from the catalogue's titles, with counts by status (available, on loan, on the hold shelf, damaged, lost, withdrawn) and condition (new, good, fair, poor). Search by barcode, title, author or ISBN, filter by status, condition, genre and shelf, and sort, all on the server. Select copies to move them to a shelf, set their condition or change their status in one go; if any copy can't take the change, nothing changes. Each copy's lending history is a click away, and the list exports to CSV.
+- **CSV import and export** of the catalogue. An import is checked first, row by row, and nothing is saved until you've seen which rows would be imported and which would be skipped.
 
 ### For admins: the Admin portal
 
