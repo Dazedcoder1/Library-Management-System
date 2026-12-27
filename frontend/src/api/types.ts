@@ -350,7 +350,7 @@ export interface MeSummary {
   dueSoon: number
 }
 
-export type NotificationType = 'DUE_SOON' | 'OVERDUE' | 'HOLD_READY' | 'HOLD_EXPIRED' | 'FINE' | 'INFO'
+export type NotificationType = 'DUE_SOON' | 'OVERDUE' | 'HOLD_PLACED' | 'HOLD_READY' | 'HOLD_REMINDER' | 'HOLD_EXPIRED' | 'HOLD_CANCELLED' | 'FINE' | 'INFO'
 
 export interface AppNotification {
   id: number
@@ -620,4 +620,19 @@ export interface MemberEligibility {
   fineBlockThreshold: number | null
   loanDays: number
   maxRenewals: number
+}
+
+/** Counts for the reservations workspace. */
+export interface HoldSummary {
+  waiting: number
+  ready: number
+  active: number
+  /** Ready holds whose pickup time ends within a day. */
+  expiringWithinDay: number
+  expired: number
+  cancelled: number
+  fulfilled: number
+  /** Average days from placing a hold to its copy being ready, over the last 90 days; null with nothing to measure. */
+  averageWaitDays: number | null
+  waitSample: number
 }

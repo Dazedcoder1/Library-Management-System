@@ -1,5 +1,6 @@
 import { http, request, type Query } from './client'
 import type {
+  HoldSummary,
   IsbnLookup,
   MemberEligibility,
   AppNotification,
@@ -211,12 +212,22 @@ export const loansApi = {
   markLost: (id: number) => http.post<Loan>(`/loans/${id}/lost`),
 }
 
+/** Which holds to list: one status, the active ones (default) or every hold. */
+export type HoldFilter = 'ACTIVE' | 'WAITING' | 'READY' | 'FULFILLED' | 'CANCELLED' | 'EXPIRED' | 'ALL'
+export type HoldSort = 'queue' | 'oldest' | 'newest' | 'expiring' | 'book'
+
 export const holdsApi = {
-  list: (query: { status?: 'WAITING' | 'READY' | 'ALL'; memberId?: number; page?: number; size?: number }) =>
-    http.get<Page<Hold>>('/holds', query),
+  list: (query: { status?: HoldFilter; memberId?: number; q?: string; sort?: HoldSort; page?: number; size?: number }) =>
+    http.get<Page<Hold>>('/holds', { ...query, status: query.status === 'ACTIVE' ? undefined : query.status }),
+  summary: () => http.get<HoldSummary>('/holds/summary'),
   place: (bookId: number, memberId?: number) => http.post<Hold>('/holds', { bookId, memberId }),
   cancel: (id: number) => http.del(`/holds/${id}`),
+  /** Staff cancel with an optional reason that's sent to the member. */
+  cancelWithReason: (id: number, reason?: string) => http.post<Hold>(`/holds/${id}/cancel`, { reason: reason || null }),
   checkout: (id: number) => http.post<Loan>(`/holds/${id}/checkout`),
+  /** Puts a hold that's first in line on the hold shelf when a copy is free. */
+  ready: (id: number) => http.post<Hold>(`/holds/${id}/ready`),
+  expire: () => http.post<{ expired: number }>('/holds/expire'),
 }
 
 export const finesApi = {

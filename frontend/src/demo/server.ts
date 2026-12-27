@@ -417,7 +417,22 @@ function releaseCopy(copy: CopyE): HoldE | null {
 function runJobs() {
   const s = db()
   const now = Date.now()
-  let changed = false
+  let changed = expireHolds() > 0
+  for (const h of s.holds.filter((h) => h.status === 'READY' && h.expiresAt != null && h.expiresAt >= now && h.expiresAt <= now + DAY && h.readyAt != null)) {
+    const link = `/books/${h.bookId}`
+    if (s.notifications.some((n) => n.userId === h.memberId && n.type === 'HOLD_REMINDER' && n.link === link && n.createdAt >= h.readyAt!)) continue
+    notify(h.memberId, 'HOLD_REMINDER', `Last day to collect: ${bookById(h.bookId)!.title}`,
+      'Your hold is still waiting at the desk. Please collect it within a day, or it goes to the next person.', link)
+    changed = true
+  }
+  return finishJobs(changed)
+}
+
+/** Expires ready holds nobody collected in time and passes each copy on. Returns how many expired. */
+function expireHolds() {
+  const s = db()
+  const now = Date.now()
+  let count = 0
   for (const h of s.holds.filter((h) => h.status === 'READY' && h.expiresAt != null && h.expiresAt < now)) {
     const copy = h.copyId ? copyById(h.copyId) : undefined
     const book = bookById(h.bookId)!
@@ -429,8 +444,15 @@ function runJobs() {
       copy.status = 'AVAILABLE'
       releaseCopy(copy)
     }
-    changed = true
+    count++
   }
+  return count
+}
+
+function finishJobs(changedSoFar: boolean) {
+  const s = db()
+  const now = Date.now()
+  let changed = changedSoFar
   for (const l of s.loans.filter((l) => l.status === 'ACTIVE')) {
     const book = bookById(copyById(l.copyId)!.bookId)!
     if (!l.dueSoonNotified && l.dueAt >= now && l.dueAt <= now + 2 * DAY) {
@@ -1887,10 +1909,72 @@ on('GET', '/holds', (ctx) => {
   const st = (ctx.q.get('status') ?? '').toUpperCase()
   const statuses = st === 'WAITING' || st === 'READY' ? [st] : st === 'ALL' ? ['WAITING', 'READY', 'FULFILLED', 'CANCELLED', 'EXPIRED'] : ['FULFILLED', 'CANCELLED', 'EXPIRED'].includes(st) ? [st] : ACTIVE_HOLD
   const memberId = ctx.q.get('memberId')
+  const q = lower(ctx.q.get('q'))
+  const sort = ctx.q.get('sort') || 'queue'
+  if (!['queue', 'oldest', 'newest', 'expiring', 'book'].includes(sort)) throw badRequest("The request couldn't be read. Please check the values and try again.")
+  const rank = (h: HoldE) => (h.status === 'READY' ? 0 : h.status === 'WAITING' ? 1 : 2)
+  const title = (h: HoldE) => bookById(h.bookId)!.title
+  const order: Record<string, (a: HoldE, b: HoldE) => number> = {
+    queue: (a, b) => rank(a) - rank(b) || a.placedAt - b.placedAt || a.id - b.id,
+    oldest: (a, b) => a.placedAt - b.placedAt || a.id - b.id,
+    newest: (a, b) => b.placedAt - a.placedAt || b.id - a.id,
+    expiring: (a, b) => (a.expiresAt ?? Infinity) - (b.expiresAt ?? Infinity) || a.placedAt - b.placedAt || a.id - b.id,
+    book: (a, b) => title(a).toLowerCase().localeCompare(title(b).toLowerCase()) || a.placedAt - b.placedAt || a.id - b.id,
+  }
   const rows = db().holds
     .filter((h) => statuses.includes(h.status) && (!memberId || h.memberId === Number(memberId)))
-    .sort((a, b) => a.status.localeCompare(b.status) || a.placedAt - b.placedAt)
+    .filter((h) => {
+      if (!q) return true
+      const b = bookById(h.bookId)!
+      const m = userById(h.memberId)!
+      return [b.title, b.authors, m.fullName, m.cardNumber].some((f) => lower(f).includes(q))
+    })
+    .sort(order[sort])
   return paginate(rows, ctx.q.get('page'), ctx.q.get('size'), holdDto)
+})
+on('GET', '/holds/summary', (ctx) => {
+  requireStaff(ctx)
+  const now = Date.now()
+  const hs = db().holds
+  const by = (st: string) => hs.filter((h) => h.status === st).length
+  const measured = hs.filter((h) => h.readyAt != null && h.readyAt >= now - 90 * DAY)
+  const avg = measured.length ? measured.reduce((t, h) => t + (h.readyAt! - h.placedAt), 0) / measured.length / DAY : null
+  return {
+    waiting: by('WAITING'),
+    ready: by('READY'),
+    active: by('WAITING') + by('READY'),
+    expiringWithinDay: hs.filter((h) => h.status === 'READY' && h.expiresAt != null && h.expiresAt < now + DAY).length,
+    expired: by('EXPIRED'),
+    cancelled: by('CANCELLED'),
+    fulfilled: by('FULFILLED'),
+    averageWaitDays: avg === null ? null : Math.round(avg * 10) / 10,
+    waitSample: measured.length,
+  }
+})
+on('POST', '/holds/expire', (ctx) => {
+  requireStaff(ctx)
+  return { expired: expireHolds() }
+})
+on('POST', '/holds/:id/ready', (ctx, id) => {
+  const v = requireStaff(ctx)
+  const s = db()
+  const h = s.holds.find((x) => x.id === id)
+  if (!h) throw notFound('Hold')
+  if (h.status !== 'WAITING') throw conflict(h.status === 'READY' ? 'This hold is already on the hold shelf.' : 'This hold is no longer active.')
+  const book = bookById(h.bookId)!
+  const ahead = s.holds.filter((o) => o.bookId === h.bookId && o.status === 'WAITING' && (o.placedAt < h.placedAt || (o.placedAt === h.placedAt && o.id < h.id))).length
+  if (ahead > 0) throw conflict(`${ahead === 1 ? 'Another member is' : `${ahead} members are`} ahead in the queue for ${book.title}.`)
+  const free = s.copies.filter((c) => c.bookId === h.bookId && c.status === 'AVAILABLE').sort((a, b) => a.id - b.id)[0]
+  if (!free) throw conflict(`No copy of ${book.title} is on the shelf right now. The hold moves up by itself when one comes back.`)
+  makeReady(h, free)
+  record(v, 'HOLD_READY', `put ${book.title} on the hold shelf for ${userById(h.memberId)!.fullName}`, { type: 'BOOK', id: book.id })
+  return holdDto(h)
+})
+on('POST', '/holds/:id/cancel', (ctx, id) => {
+  const reason = blankToNull(ctx.body.reason)
+  if (reason && reason.length > 200) invalid({ reason: 'Keep the reason under 200 characters' })
+  cancelHold(ctx, id, reason)
+  return holdDto(db().holds.find((x) => x.id === id)!)
 })
 on('POST', '/holds', (ctx) => {
   const v = requireViewer(ctx)
@@ -1917,10 +2001,15 @@ on('POST', '/holds', (ctx) => {
   const ahead = s.holds.filter((o) => o.bookId === book.id && o.status === 'WAITING' && o.placedAt < h.placedAt).length
   const free = ahead > 0 ? undefined : s.copies.filter((c) => c.bookId === book.id && c.status === 'AVAILABLE').sort((a, b) => a.id - b.id)[0]
   if (free) makeReady(h, free)
+  else notify(member.id, 'HOLD_PLACED', `On hold: ${book.title}`, `You're number ${ahead + 1} in line. We'll let you know when a copy is ready to collect.`, `/books/${book.id}`)
   record(v, 'HOLD_PLACED', self ? `placed a hold on ${book.title}` : `placed a hold on ${book.title} for ${member.fullName}`, { type: 'BOOK', id: book.id })
   return created(holdDto(h))
 })
 on('DELETE', '/holds/:id', (ctx, id) => {
+  cancelHold(ctx, id, null)
+  return NO_CONTENT
+})
+function cancelHold(ctx: Ctx, id: number, reason: string | null) {
   const v = requireViewer(ctx)
   const h = db().holds.find((x) => x.id === id)
   if (!h || (!isStaff(v) && h.memberId !== v.id)) throw notFound('Hold')
@@ -1933,9 +2022,13 @@ on('DELETE', '/holds/:id', (ctx, id) => {
     releaseCopy(copy)
   }
   const title = bookById(h.bookId)!.title
-  record(v, 'HOLD_CANCELLED', h.memberId === v.id ? `cancelled a hold on ${title}` : `cancelled ${userById(h.memberId)!.fullName}'s hold on ${title}`, { type: 'BOOK', id: h.bookId })
-  return NO_CONTENT
-})
+  const own = h.memberId === v.id
+  record(v, 'HOLD_CANCELLED', own ? `cancelled a hold on ${title}` : `cancelled ${userById(h.memberId)!.fullName}'s hold on ${title}${reason ? `: ${reason}` : ''}`, { type: 'BOOK', id: h.bookId })
+  if (!own) {
+    notify(h.memberId, 'HOLD_CANCELLED', `Hold cancelled: ${title}`,
+      reason ? `The library cancelled your hold. Reason: ${reason}` : 'The library cancelled your hold. Ask at the desk if you have questions.', `/books/${h.bookId}`)
+  }
+}
 on('POST', '/holds/:id/checkout', (ctx, id) => {
   const v = requireStaff(ctx)
   const h = db().holds.find((x) => x.id === id)

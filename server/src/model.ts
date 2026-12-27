@@ -452,7 +452,7 @@ export function reviewDto(r: Row, viewer: User | null) {
 
 // ---- holds: where a freed copy goes ----
 
-async function makeReady(db: Db, holdId: number, bookId: number, memberId: number, copyId: number, s: Settings, now: Date) {
+export async function makeReady(db: Db, holdId: number, bookId: number, memberId: number, copyId: number, s: Settings, now: Date) {
   const book = await one<{ title: string }>(db, 'select title from books where id = $1', [bookId])
   await db.query("update copies set status = 'ON_HOLD_SHELF' where id = $1", [copyId])
   await db.query("update holds set copy_id = $2, status = 'READY', ready_at = $3, expires_at = $4 where id = $1",

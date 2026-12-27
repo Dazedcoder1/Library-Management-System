@@ -48,7 +48,9 @@ describe('lending', () => {
     expect(result.fine.amount).toBe(15)
     expect(result.holdReadyFor.memberName).toBe('Diya')
     expect(ok(await lib.get('/me/holds', b.token))[0].status).toBe('READY')
-    expect(ok(await lib.get('/notifications/unread-count', b.token)).count).toBe(1)
+    // One notice when the hold joined the queue, one when the copy came back for her.
+    expect(ok(await lib.get('/notifications/unread-count', b.token)).count).toBe(2)
+    expect(ok(await lib.get('/notifications', b.token)).map((n: { type: string }) => n.type)).toEqual(['HOLD_READY', 'HOLD_PLACED'])
 
     expect(ok(await lib.post('/loans/checkout', lib.admin, { memberId: a.id, barcode: barcode(book, 0) }), 409).message)
       .toContain('hold shelf for Diya')

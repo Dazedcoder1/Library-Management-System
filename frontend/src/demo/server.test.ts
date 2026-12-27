@@ -239,6 +239,32 @@ describe('demo server', () => {
     expect((await call('GET', `/users/${me.id}/activity`, member)).status).toBe(403)
   })
 
+  it('manages reservations the way the server does: summary, search, queue order, cancel notices and expiry', async () => {
+    const admin = await login('admin@library.local', 'admin123')
+    const member = await login('member@library.local', 'member123')
+    const summary = (await call('GET', '/holds/summary', admin)).body
+    expect(summary.active).toBe(summary.waiting + summary.ready)
+
+    const all = (await call('GET', '/holds?status=ALL&sort=book&size=100', admin)).body.content
+    const titles = all.map((h: { bookTitle: string }) => h.bookTitle.toLowerCase())
+    expect(titles).toEqual([...titles].sort((a: string, b: string) => a.localeCompare(b)))
+    expect((await call('GET', '/holds?sort=random', admin)).status).toBe(400)
+
+    // A free sample book: the hold is ready at once, so staff cancel it with a reason the member is told.
+    const book = freeBook(5)
+    const placed = (await call('POST', '/holds', member, { bookId: book.id })).body
+    expect(placed.status).toBe('READY')
+    expect((await call('GET', `/holds?q=${encodeURIComponent(placed.bookTitle)}`, admin)).body.totalElements).toBeGreaterThan(0)
+    expect((await call('POST', `/holds/${placed.id}/ready`, admin)).status).toBe(409)
+    const cancelled = await call('POST', `/holds/${placed.id}/cancel`, admin, { reason: 'Test reason' })
+    expect(cancelled.body.status).toBe('CANCELLED')
+    const notes = (await call('GET', '/notifications', member)).body
+    expect(notes.some((n: { type: string; message: string }) => n.type === 'HOLD_CANCELLED' && n.message.includes('Test reason'))).toBe(true)
+
+    expect((await call('POST', '/holds/expire', admin)).body).toEqual({ expired: 0 })
+    expect((await call('POST', '/holds/expire', member)).status).toBe(403)
+  })
+
   it('looks up an ISBN from the browser and points out a book already saved under it', async () => {
     const asked: string[] = []
     vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
