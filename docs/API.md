@@ -171,16 +171,33 @@ Return options: `condition` is `GOOD` (default) or `DAMAGED`. `damageCharge` (ab
   placedAt, readyAt, expiresAt, position (1-based queue position while WAITING, else 0), copyBarcode }
 ```
 
-## Fines
+## Fines and payments
+
+Amounts are decimals with at most two places, kept in hundredths on the server so sums stay exact. Shelfwise records
+payments taken at the desk; it doesn't take card or online payments itself.
 
 | Method | Path | Who | Notes |
 |---|---|---|---|
-| GET | `/fines` | staff | `status` = `UNPAID` \| `PAID` \| `WAIVED` \| `ALL` (default UNPAID), `memberId`, `page`, `size` → `Page<Fine>` |
-| POST | `/fines` | staff | `{ memberId, amount, reason: "OVERDUE"|"LOST"|"DAMAGE"|"OTHER", note? }` → `Fine` |
-| POST | `/fines/{id}/pay` | staff | records a payment → `Fine` |
-| POST | `/fines/{id}/waive` | staff | `{ note? }` → `Fine` |
+| GET | `/fines` | staff | `status` = `UNPAID` \| `PAID` \| `WAIVED` \| `ALL` (default UNPAID), `memberId`, `reason` = `OVERDUE` \| `LOST` \| `DAMAGE` \| `OTHER`, `q` (member name, card, book title or note), `sort` = `newest` (default) \| `oldest` \| `largest` (most still owed) \| `member`, `page`, `size` → `Page<Fine>` |
+| GET | `/fines/summary` | staff | `from`, `to` (yyyy-mm-dd in the library's time zone, both included; default the last 30 days, up to a year) → `FineSummary` |
+| GET | `/fines/{id}` | staff | → `{ fine: Fine, payments: FinePayment[] }`, payments oldest first |
+| POST | `/fines` | staff | `{ memberId, amount, reason: "OVERDUE"|"LOST"|"DAMAGE"|"OTHER", note? }` → `Fine`. 403 for a charge on your own account |
+| POST | `/fines/{id}/pay` | staff | `{ amount?, method?: "CASH"|"CARD"|"TRANSFER"|"OTHER", reference?, requestKey? }` → `{ fine: Fine, payment: FinePayment }`. With no amount it pays what is left; a smaller amount is a part payment, and more than is owed is a 400 on `amount`. The same `requestKey` again returns the first payment instead of taking another (409 if it was used for a different fine). 409 once the fine is settled |
+| POST | `/fines/{id}/waive` | staff | `{ note? }` → `Fine`. Waives what is still owed; anything already paid stays paid. 403 for a fine on your own account |
+| GET | `/payments` | staff | `memberId`, `page`, `size` → `Page<FinePayment>`, newest first |
+| GET | `/payments/{id}` | staff or the member who paid | → `FinePayment`, for its receipt |
 
-`Fine`: `{ id, memberId, memberName, loanId, bookTitle, amount, reason, status, note, createdAt, resolvedAt }`
+`Fine`: `{ id, memberId, memberName, memberCard, loanId, bookTitle, amount, paidAmount, balance, reason, status, note, createdAt, resolvedAt, resolvedByName }`.
+A part-paid fine stays `UNPAID` with `paidAmount` above zero; `balance` is what is still owed, and 0 once paid or waived.
+Unpaid totals everywhere (a member's fines, borrowing blocks, the dashboard) count the balance, not the whole charge.
+
+`FinePayment`: `{ id, fineId, memberId, memberName, memberCard, amount, method, reference, balanceAfter, fineAmount, fineReason, bookTitle, receivedByName, paidAt }`
+
+`FineSummary`: `{ from, to, outstanding: { count, amount }, partlyPaid, outstandingOverdue, outstandingLost, outstandingOther, charged: { count, amount }, collected: { count, amount }, paidInFull, waived: { count, amount } }`.
+`collected` counts payments taken in the period; fines paid before payments were recorded one by one count as one payment of the whole amount.
+`waived` counts what was still owed when each fine was waived.
+
+Every charge, payment and waiver goes into the activity log with the staff member's name.
 
 ## My account (signed-in user)
 
@@ -190,6 +207,7 @@ Return options: `condition` is `GOOD` (default) or `DAMAGED`. `damageCharge` (ab
 | GET | `/me/loans` | `status` = `ACTIVE` (default) \| `HISTORY` → `Loan[]` |
 | GET | `/me/holds` | active holds → `Hold[]` |
 | GET | `/me/fines` | all own fines → `Fine[]` |
+| GET | `/me/payments` | own payments, newest first, up to 100 → `FinePayment[]` |
 
 ## Reading
 

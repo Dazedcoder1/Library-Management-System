@@ -324,14 +324,73 @@ export interface Fine {
   id: number
   memberId: number
   memberName: string
+  memberCard: string
   loanId: number | null
   bookTitle: string | null
+  /** The whole charge. */
   amount: number
+  /** What has been paid towards it so far. */
+  paidAmount: number
+  /** What is still owed: nothing once it is paid or waived. */
+  balance: number
   reason: FineReason
   status: FineStatus
   note: string | null
   createdAt: string
   resolvedAt: string | null
+  /** The staff member who took the last payment or waived it. */
+  resolvedByName: string | null
+}
+
+export type PaymentMethod = 'CASH' | 'CARD' | 'TRANSFER' | 'OTHER'
+
+/** One payment taken at the desk against a fine. */
+export interface FinePayment {
+  id: number
+  fineId: number
+  memberId: number
+  memberName: string
+  memberCard: string
+  amount: number
+  method: PaymentMethod
+  reference: string | null
+  /** What was still owed on the fine after this payment. */
+  balanceAfter: number
+  fineAmount: number
+  fineReason: FineReason
+  bookTitle: string | null
+  receivedByName: string | null
+  paidAt: string
+}
+
+export interface PaymentResult {
+  fine: Fine
+  payment: FinePayment
+}
+
+export interface FineDetail {
+  fine: Fine
+  payments: FinePayment[]
+}
+
+export interface MoneyTotal {
+  count: number
+  amount: number
+}
+
+/** What is owed now, and what was charged, collected and waived between two dates (yyyy-mm-dd, both included). */
+export interface FineSummary {
+  from: string
+  to: string
+  outstanding: MoneyTotal
+  partlyPaid: number
+  outstandingOverdue: number
+  outstandingLost: number
+  outstandingOther: number
+  charged: MoneyTotal
+  collected: MoneyTotal
+  paidInFull: number
+  waived: MoneyTotal
 }
 
 export interface ReturnResult {

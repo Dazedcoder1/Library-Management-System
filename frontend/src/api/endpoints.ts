@@ -21,6 +21,11 @@ import type {
   DashboardAnalytics,
   Fine,
   FineReason,
+  FineDetail,
+  FinePayment,
+  FineSummary,
+  PaymentMethod,
+  PaymentResult,
   Hold,
   ImportResult,
   CheckoutPreview,
@@ -230,13 +235,32 @@ export const holdsApi = {
   expire: () => http.post<{ expired: number }>('/holds/expire'),
 }
 
+export type FineSort = 'newest' | 'oldest' | 'largest' | 'member'
+
 export const finesApi = {
-  list: (query: { status?: 'UNPAID' | 'PAID' | 'WAIVED' | 'ALL'; memberId?: number; page?: number; size?: number }) =>
-    http.get<Page<Fine>>('/fines', query),
+  list: (query: {
+    status?: 'UNPAID' | 'PAID' | 'WAIVED' | 'ALL'
+    memberId?: number
+    reason?: FineReason
+    q?: string
+    sort?: FineSort
+    page?: number
+    size?: number
+  }) => http.get<Page<Fine>>('/fines', query),
+  get: (id: number) => http.get<FineDetail>(`/fines/${id}`),
+  summary: (query: { from?: string; to?: string } = {}) => http.get<FineSummary>('/fines/summary', query),
   create: (body: { memberId: number; amount: number; reason: FineReason; note?: string }) =>
     http.post<Fine>('/fines', body),
-  pay: (id: number) => http.post<Fine>(`/fines/${id}/pay`),
+  /** Pays what is left when no amount is given. The request key makes a repeated submit return the first payment. */
+  pay: (id: number, body: { amount?: number; method?: PaymentMethod; reference?: string; requestKey?: string } = {}) =>
+    http.post<PaymentResult>(`/fines/${id}/pay`, body),
   waive: (id: number, note?: string) => http.post<Fine>(`/fines/${id}/waive`, { note }),
+}
+
+export const paymentsApi = {
+  list: (query: { memberId?: number; page?: number; size?: number } = {}) => http.get<Page<FinePayment>>('/payments', query),
+  get: (id: number) => http.get<FinePayment>(`/payments/${id}`),
+  mine: () => http.get<FinePayment[]>('/me/payments'),
 }
 
 export const meApi = {

@@ -115,7 +115,7 @@ export function overdueFine(s: Settings, dueAt: Date, at: Date): number {
 
 export async function unpaidTotal(db: Db, memberId: number): Promise<number> {
   const r = await one<{ total: number }>(db,
-    "select coalesce(sum(amount), 0) as total from fines where member_id = $1 and status = 'UNPAID'", [memberId])
+    "select coalesce(sum(amount - paid_amount), 0) as total from fines where member_id = $1 and status = 'UNPAID'", [memberId])
   return toCents(r?.total ?? 0)
 }
 
@@ -146,7 +146,7 @@ export const USER_SELECT = (nowParam: string) => `
   select u.*,
     (select count(*) from loans l where l.member_id = u.id and l.status = 'ACTIVE') as active_loans,
     (select count(*) from loans l where l.member_id = u.id and l.status = 'ACTIVE' and l.due_at < ${nowParam}) as overdue_loans,
-    (select coalesce(sum(f.amount), 0) from fines f where f.member_id = u.id and f.status = 'UNPAID') as outstanding
+    (select coalesce(sum(f.amount - f.paid_amount), 0) from fines f where f.member_id = u.id and f.status = 'UNPAID') as outstanding
   from users u`
 
 export function userDto(r: Row) {
@@ -177,7 +177,7 @@ export const LOAN_SELECT = `
     u.full_name as member_name, u.card_number as member_card,
     ib.full_name as issued_by_name, rb.full_name as returned_by_name,
     u.status as member_status,
-    (select coalesce(sum(f.amount), 0) from fines f where f.member_id = l.member_id and f.status = 'UNPAID') as member_unpaid,
+    (select coalesce(sum(f.amount - f.paid_amount), 0) from fines f where f.member_id = l.member_id and f.status = 'UNPAID') as member_unpaid,
     (select count(*) from holds h where h.book_id = b.id and h.status = 'WAITING' and h.member_id <> l.member_id) as waiting_holds
   from loans l
   join copies c on c.id = l.copy_id
@@ -291,26 +291,36 @@ export async function holdById(db: Db, id: number) {
 // ---- fines ----
 
 export const FINE_SELECT = `
-  select f.*, u.full_name as member_name, b.title as book_title
+  select f.*, u.full_name as member_name, u.card_number as member_card, b.title as book_title, rb.full_name as resolved_by_name
   from fines f
   join users u on u.id = f.member_id
+  left join users rb on rb.id = f.resolved_by
   left join loans l on l.id = f.loan_id
   left join copies c on c.id = l.copy_id
   left join books b on b.id = c.book_id`
+
+/** What is still owed on a fine, in hundredths: nothing once it is paid or waived. */
+export function fineBalance(r: Row): number {
+  return r.status === 'UNPAID' ? Math.max(toCents(r.amount) - toCents(r.paid_amount ?? 0), 0) : 0
+}
 
 export function fineDto(r: Row) {
   return {
     id: r.id,
     memberId: r.member_id,
     memberName: r.member_name,
+    memberCard: r.member_card,
     loanId: r.loan_id,
     bookTitle: r.book_title ?? null,
     amount: fromCents(toCents(r.amount)),
+    paidAmount: fromCents(toCents(r.paid_amount ?? 0)),
+    balance: fromCents(fineBalance(r)),
     reason: r.reason,
     status: r.status,
     note: r.note,
     createdAt: r.created_at,
     resolvedAt: r.resolved_at,
+    resolvedByName: r.resolved_by_name ?? null,
   }
 }
 

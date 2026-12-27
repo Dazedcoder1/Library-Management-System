@@ -108,7 +108,7 @@ export default function HoldsPage() {
           value={s ? (s.averageWaitDays === null ? 'Not enough data' : `${s.averageWaitDays} ${s.averageWaitDays === 1 ? 'day' : 'days'}`) : '…'}
           icon={<Hourglass className="size-5" />}
           tone="blue"
-          hint={s && s.waitSample > 0 ? `From placing to ready, ${s.waitSample} holds in the last 90 days` : 'From placing a hold to its copy being ready'}
+          hint={s && s.waitSample > 0 ? `From placing to ready, ${s.waitSample} ${s.waitSample === 1 ? 'hold' : 'holds'} in the last 90 days` : 'From placing a hold to its copy being ready'}
         />
         <StatCard
           label="Expired or cancelled"
