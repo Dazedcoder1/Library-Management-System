@@ -23,7 +23,9 @@ const MAX_DAYS = 366
 function readDate(value: string | undefined, name: string): string | null {
   if (value === undefined || value.trim() === '') return null
   const v = value.trim()
-  if (!DATE.test(v) || new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) !== v) {
+  const d = new Date(`${v}T00:00:00Z`)
+  // A month or day out of range, like 2026-13-01, is not a date at all.
+  if (!DATE.test(v) || Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== v) {
     throw badRequest(`Use a date like 2026-01-31 for the ${name} date.`)
   }
   return v
