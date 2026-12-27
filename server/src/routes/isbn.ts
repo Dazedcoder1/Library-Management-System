@@ -3,7 +3,7 @@ import { one } from '../db'
 import { ApiException } from '../errors'
 import type { AppEnv } from '../http'
 import { deps, staff } from '../http'
-import { OpenLibraryClient, cleanIsbn, isbnForms, type BookMetadata } from '../metadata'
+import { OpenLibraryClient, cleanIsbn, isbnForms, type BookMetadata, type MetadataClient } from '../metadata'
 
 /** How long an answer is kept, so the same ISBN isn't asked twice. A "no record" answer is kept for less time. */
 const FOUND_TTL_MS = 24 * 60 * 60 * 1000
@@ -21,7 +21,7 @@ export function isbnRoutes(app: Hono<AppEnv>) {
   const fallback = new OpenLibraryClient()
 
   /** Looks up one ISBN, at most once at a time, from the cache when it can. */
-  async function lookup(isbn: string, userId: number, now: number, client = fallback) {
+  async function lookup(isbn: string, userId: number, now: number, client: MetadataClient) {
     const hit = cache.get(isbn)
     if (hit && now - hit.at < (hit.value ? FOUND_TTL_MS : MISSING_TTL_MS)) return hit.value
     const running = pending.get(isbn)
