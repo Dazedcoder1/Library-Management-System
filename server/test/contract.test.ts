@@ -227,6 +227,16 @@ describe('answers match what the website expects', () => {
     pageOf('User', ok(await lib.get('/users?sort=newest', lib.admin)))
   })
 
+  it('for the reservations workspace', async () => {
+    const book = await lib.newBook('Emma', 'Jane Austen', 'Classics', 1)
+    const m = await lib.newMember('Reader')
+    const hold = ok(await lib.post('/holds', m.token, { bookId: book.id }), 201)
+    shaped('HoldSummary', ok(await lib.get('/holds/summary', lib.admin)))
+    pageOf('Hold', ok(await lib.get('/holds?status=ALL&q=emma&sort=expiring', lib.admin)))
+    shaped('Hold', ok(await lib.post(`/holds/${hold.id}/cancel`, lib.admin, { reason: 'test' })))
+    expect(Object.keys(ok(await lib.post('/holds/expire', lib.admin)))).toEqual(['expired'])
+  })
+
   it('for the ISBN lookup', async () => {
     lib.metadata.records.set('9780441172719', {
       title: 'Dune', subtitle: null, authors: 'Frank Herbert', publisher: 'Ace', publishedDate: '1990', publishedYear: 1990,

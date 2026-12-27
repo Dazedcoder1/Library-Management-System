@@ -4,13 +4,24 @@ import type { Db } from '../db'
 import { count, one } from '../db'
 import { badRequest, conflict, forbidden, notFound, notFoundMsg } from '../errors'
 import type { AppEnv } from '../http'
-import { deps, readJson, signedIn, staff } from '../http'
+import { deps, readJson, signedIn, staff, type Ctx } from '../http'
 import {
   FINE_SELECT, HOLD_SELECT, LOAN_SELECT, USER_SELECT, borrowProblem, checkCanBorrow, daysOverdue, fineById, fineDto, holdById, holdDto,
-  loadSettings, loanById, loanDto, money, renewProblems, notify, overdueFine, page, readyIfFree, record, releaseCopy, unpaidTotal, fromCents, type Settings,
+  loadSettings, loanById, loanDto, makeReady, money, renewProblems, notify, overdueFine, page, readyIfFree, record, releaseCopy, unpaidTotal, fromCents,
+  type Settings,
 } from '../model'
+import { expireHolds } from '../jobs'
 import { plusDays } from '../time'
 import { Check, blankToNull, clamp, idParam, intParam } from '../validate'
+
+/** How the reservation queue can be ordered. The default keeps each book's line in the order people joined it. */
+const HOLD_SORTS: Record<string, string> = {
+  queue: "case h.status when 'READY' then 0 when 'WAITING' then 1 else 2 end, h.placed_at, h.id",
+  oldest: 'h.placed_at, h.id',
+  newest: 'h.placed_at desc, h.id desc',
+  expiring: 'h.expires_at nulls last, h.placed_at, h.id',
+  book: 'lower(b.title), h.placed_at, h.id',
+}
 
 const FINE_REASONS = ['OVERDUE', 'LOST', 'DAMAGE', 'OTHER'] as const
 const days = (n: number) => `${n}${n === 1 ? ' day' : ' days'}`
@@ -496,11 +507,44 @@ export function circulationRoutes(app: Hono<AppEnv>) {
 
   // ---- holds ----
 
+  /** Counts for the reservations workspace, from the holds table itself. */
+  app.get('/api/holds/summary', async (c) => {
+    staff(c)
+    const { db, now } = deps(c)
+    const at = now()
+    const r = (await one(db,
+      `select
+         count(*) filter (where status = 'WAITING') as waiting,
+         count(*) filter (where status = 'READY') as ready,
+         count(*) filter (where status = 'READY' and expires_at < $1) as expiring,
+         count(*) filter (where status = 'EXPIRED') as expired,
+         count(*) filter (where status = 'CANCELLED') as cancelled,
+         count(*) filter (where status = 'FULFILLED') as fulfilled,
+         count(*) filter (where ready_at is not null and ready_at >= $2) as measured,
+         avg(extract(epoch from (ready_at - placed_at))) filter (where ready_at is not null and ready_at >= $2) as avg_wait
+       from holds`, [plusDays(at, 1), plusDays(at, -90)]))!
+    const measured = Number(r.measured)
+    return c.json({
+      waiting: Number(r.waiting),
+      ready: Number(r.ready),
+      active: Number(r.waiting) + Number(r.ready),
+      expiringWithinDay: Number(r.expiring),
+      expired: Number(r.expired),
+      cancelled: Number(r.cancelled),
+      fulfilled: Number(r.fulfilled),
+      averageWaitDays: measured > 0 ? Math.round((Number(r.avg_wait) / 86400) * 10) / 10 : null,
+      waitSample: measured,
+    })
+  })
+
   app.get('/api/holds', async (c) => {
     staff(c)
     const { db } = deps(c)
     const status = (c.req.query('status') ?? '').toUpperCase()
     const memberId = intParam(c.req.query('memberId'), null)
+    const q = (c.req.query('q') ?? '').trim().toLowerCase()
+    const sort = c.req.query('sort') || 'queue'
+    if (!Object.hasOwn(HOLD_SORTS, sort)) throw badRequest("The request couldn't be read. Please check the values and try again.")
     const pageNo = Math.max(intParam(c.req.query('page'), 0), 0)
     const size = clamp(intParam(c.req.query('size'), 20))
     const statuses = status === 'WAITING' || status === 'READY' || status === 'FULFILLED' || status === 'CANCELLED' || status === 'EXPIRED'
@@ -510,11 +554,51 @@ export function circulationRoutes(app: Hono<AppEnv>) {
     let filter = ' where h.status = any($1::text[])'
     if (memberId !== null) {
       params.push(memberId)
-      filter += ' and h.member_id = $2'
+      filter += ` and h.member_id = $${params.length}`
     }
-    const total = await count(db, `select count(*) as n from holds h${filter}`, params)
-    const rows = await db.query(`${HOLD_SELECT}${filter} order by h.status asc, h.placed_at asc, h.id asc limit ${size} offset ${pageNo * size}`, params)
+    if (q) {
+      params.push(`%${q}%`)
+      const p = `$${params.length}`
+      filter += ` and (lower(b.title) like ${p} or lower(b.authors) like ${p} or lower(u.full_name) like ${p} or lower(u.card_number) like ${p})`
+    }
+    const total = await count(db, `select count(*) as n from holds h join books b on b.id = h.book_id join users u on u.id = h.member_id${filter}`, params)
+    const rows = await db.query(`${HOLD_SELECT}${filter} order by ${HOLD_SORTS[sort]} limit ${size} offset ${pageNo * size}`, params)
     return c.json(page(rows.map(holdDto), pageNo, size, total))
+  })
+
+  /**
+   * Puts a waiting hold on the hold shelf when it is first in line and a copy is free. Never skips the queue: when
+   * someone is ahead or no copy is on the shelf, it says so and changes nothing.
+   */
+  app.post('/api/holds/:id{[0-9]+}/ready', async (c) => {
+    const actor = staff(c)
+    const { db, now } = deps(c)
+    const id = idParam(c.req.param('id'))
+    const hold = await db.tx(async (tx) => {
+      const h = await one(tx,
+        'select h.*, b.title, u.full_name from holds h join books b on b.id = h.book_id join users u on u.id = h.member_id where h.id = $1 for update of h',
+        [id])
+      if (!h) throw notFound('Hold')
+      if (h.status !== 'WAITING') throw conflict(h.status === 'READY' ? 'This hold is already on the hold shelf.' : 'This hold is no longer active.')
+      const ahead = await count(tx,
+        "select count(*) as n from holds where book_id = $1 and status = 'WAITING' and (placed_at < $2 or (placed_at = $2 and id < $3))",
+        [h.book_id, h.placed_at, h.id])
+      if (ahead > 0) throw conflict(`${ahead === 1 ? 'Another member is' : `${ahead} members are`} ahead in the queue for ${h.title}.`)
+      const free = await one<{ id: number }>(tx,
+        "select id from copies where book_id = $1 and status = 'AVAILABLE' order by id limit 1 for update", [h.book_id])
+      if (!free) throw conflict(`No copy of ${h.title} is on the shelf right now. The hold moves up by itself when one comes back.`)
+      const s = await loadSettings(tx)
+      await makeReady(tx, h.id, h.book_id, h.member_id, free.id, s, now())
+      await record(tx, actor, 'HOLD_READY', `put ${h.title} on the hold shelf for ${h.full_name}`, now(), { type: 'BOOK', id: h.book_id })
+      return holdById(tx, h.id)
+    })
+    return c.json(hold)
+  })
+
+  /** Expires every ready hold whose pickup time has passed, now rather than at the next scheduled run. */
+  app.post('/api/holds/expire', async (c) => {
+    staff(c)
+    return c.json({ expired: await expireHolds(deps(c)) })
   })
 
   app.post('/api/holds', async (c) => {
@@ -552,6 +636,11 @@ export function circulationRoutes(app: Hono<AppEnv>) {
       const h = await one<{ id: number }>(tx,
         "insert into holds (book_id, member_id, status, placed_at) values ($1, $2, 'WAITING', $3) returning id", [book.id, member.id, at])
       await readyIfFree(tx, h!.id, book.id, member.id, at, s, at)
+      const placed = await holdById(tx, h!.id)
+      if (placed?.status === 'WAITING') {
+        await notify(tx, member.id, 'HOLD_PLACED', `On hold: ${book.title}`,
+          `You're number ${placed.position} in line. We'll let you know when a copy is ready to collect.`, `/books/${book.id}`, at)
+      }
       await record(tx, actor, 'HOLD_PLACED', self ? `placed a hold on ${book.title}` : `placed a hold on ${book.title} for ${member.full_name}`, at, { type: 'BOOK', id: book.id })
       return holdById(tx, h!.id)
     })
@@ -559,6 +648,20 @@ export function circulationRoutes(app: Hono<AppEnv>) {
   })
 
   app.delete('/api/holds/:id', async (c) => {
+    await cancelHold(c, null)
+    return c.body(null, 204)
+  })
+
+  /** Cancels a hold with an optional reason. When staff cancel a member's hold, the member is told why. */
+  app.post('/api/holds/:id{[0-9]+}/cancel', async (c) => {
+    const v = new Check((await readJson(c)) ?? {})
+    const reason = v.str('reason', { max: 200, maxMsg: 'Keep the reason under 200 characters' })
+    v.done()
+    await cancelHold(c, reason ? reason.trim() : null)
+    return c.json(await holdById(deps(c).db, idParam(c.req.param('id'))))
+  })
+
+  async function cancelHold(c: Ctx, reason: string | null) {
     const actor = signedIn(c)
     const { db, now } = deps(c)
     const id = idParam(c.req.param('id'))
@@ -574,12 +677,16 @@ export function circulationRoutes(app: Hono<AppEnv>) {
         await tx.query("update copies set status = 'AVAILABLE' where id = $1", [h.copy_id])
         await releaseCopy(tx, h.copy_id, await loadSettings(tx), now())
       }
-      await record(tx, actor, 'HOLD_CANCELLED', h.member_id === actor.id
+      const own = h.member_id === actor.id
+      await record(tx, actor, 'HOLD_CANCELLED', own
         ? `cancelled a hold on ${h.title}`
-        : `cancelled ${h.full_name}'s hold on ${h.title}`, now(), { type: 'BOOK', id: h.book_id })
+        : `cancelled ${h.full_name}'s hold on ${h.title}${reason ? `: ${reason}` : ''}`, now(), { type: 'BOOK', id: h.book_id })
+      if (!own) {
+        await notify(tx, h.member_id, 'HOLD_CANCELLED', `Hold cancelled: ${h.title}`,
+          reason ? `The library cancelled your hold. Reason: ${reason}` : 'The library cancelled your hold. Ask at the desk if you have questions.', `/books/${h.book_id}`, now())
+      }
     })
-    return c.body(null, 204)
-  })
+  }
 
   app.post('/api/holds/:id/checkout', async (c) => {
     const actor = staff(c)

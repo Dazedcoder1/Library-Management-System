@@ -155,9 +155,13 @@ Return options: `condition` is `GOOD` (default) or `DAMAGED`. `damageCharge` (ab
 
 | Method | Path | Who | Notes |
 |---|---|---|---|
-| GET | `/holds` | staff | `status` = `WAITING` \| `READY` \| `ALL` (default ALL active = WAITING+READY), `memberId`, `page`, `size` → `Page<Hold>` |
+| GET | `/holds` | staff | `status` = `WAITING` \| `READY` \| `FULFILLED` \| `CANCELLED` \| `EXPIRED` \| `ALL` (default: the active ones, WAITING and READY), `q` (book title, author, member name or card), `sort` = `queue` (default: ready first, then each line in the order people joined) \| `oldest` \| `newest` \| `expiring` \| `book`, `memberId`, `page`, `size` → `Page<Hold>` |
+| GET | `/holds/summary` | staff | → `{ waiting, ready, active, expiringWithinDay, expired, cancelled, fulfilled, averageWaitDays \| null, waitSample }`. The average wait is from placing a hold to its copy being ready, over holds made ready in the last 90 days |
 | POST | `/holds` | member (self) or staff (`memberId`) | `{ bookId, memberId? }` → `Hold`. If a copy is free it goes straight to READY and that copy is put on the hold shelf. |
 | DELETE | `/holds/{id}` | owner or staff | cancels → 204 |
+| POST | `/holds/{id}/cancel` | owner or staff | `{ reason? }` (up to 200 characters) → `Hold`. When staff cancel a member's hold the member gets a notice with the reason |
+| POST | `/holds/{id}/ready` | staff | puts a WAITING hold on the hold shelf with a free copy → `Hold`. 409 when someone is ahead in the queue or no copy is on the shelf: it never skips the queue |
+| POST | `/holds/expire` | staff | expires ready holds whose pickup time has passed, now rather than at the next scheduled run → `{ expired }` |
 | POST | `/holds/{id}/checkout` | staff | lends the reserved copy to the hold's member → `Loan` |
 
 `Hold`:

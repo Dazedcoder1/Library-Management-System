@@ -10,7 +10,32 @@ import { plusDays } from './time'
  */
 export async function runJobs(deps: Deps) {
   const { db, now } = deps
-  const expired = await db.tx(async (tx) => {
+  const expired = await expireHolds(deps)
+
+  const reminders = await db.tx(async (tx) => {
+    const at = now()
+    let sent = 0
+    // A ready hold gets one reminder when its pickup time has less than a day left.
+    const pickup = await tx.query(
+      `select h.id, h.member_id, h.book_id, h.ready_at, b.title from holds h join books b on b.id = h.book_id
+       where h.status = 'READY' and h.expires_at between $1 and $2
+         and not exists (select 1 from notifications n where n.user_id = h.member_id and n.type = 'HOLD_REMINDER'
+                         and n.link = '/books/' || h.book_id and n.created_at >= h.ready_at)
+       for update of h`, [at, plusDays(at, 1)])
+    for (const h of pickup) {
+      await notify(tx, h.member_id, 'HOLD_REMINDER', `Last day to collect: ${h.title}`,
+        'Your hold is still waiting at the desk. Please collect it within a day, or it goes to the next person.', `/books/${h.book_id}`, at)
+      sent++
+    }
+    return sent
+  })
+  return finish(deps, expired, reminders)
+}
+
+/** Expires ready holds nobody collected in time and passes each copy to the next person waiting. */
+export async function expireHolds(deps: Deps): Promise<number> {
+  const { db, now } = deps
+  return db.tx(async (tx) => {
     const at = now()
     const s = await loadSettings(tx)
     const holds = await tx.query(
@@ -29,8 +54,11 @@ export async function runJobs(deps: Deps) {
     }
     return holds.length
   })
+}
 
-  const reminders = await db.tx(async (tx) => {
+async function finish(deps: Deps, expired: number, pickupReminders: number) {
+  const { db, now } = deps
+  const loanReminders = await db.tx(async (tx) => {
     const at = now()
     let sent = 0
     const dueSoon = await tx.query(
@@ -53,6 +81,7 @@ export async function runJobs(deps: Deps) {
     return sent
   })
 
+  const reminders = pickupReminders + loanReminders
   const textsResumed = await resumeTexts(deps)
   if (expired > 0 || reminders > 0) console.log(`Housekeeping: ${expired} holds expired, ${reminders} reminders sent`)
   return { expired, reminders, textsResumed }
