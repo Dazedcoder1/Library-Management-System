@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Mail, Pencil, Phone, Plus, Trash2 } from 'lucide-react'
+import { ArrowLeft, Ban, Mail, Pencil, Phone, Plus, RotateCcw, Trash2 } from 'lucide-react'
 import { finesApi, holdsApi, loansApi, usersApi } from '../api/endpoints'
 import type { Role, User, UserStatus } from '../api/types'
 import { ApiError, errorMessage } from '../api/client'
@@ -15,6 +15,8 @@ import { LoansTable } from '../components/LoansTable'
 import { HoldsTable } from '../components/HoldsTable'
 import { FinesTable } from '../components/FinesTable'
 import { AddFineModal } from '../components/AddFineModal'
+import { LoanDetailModal } from '../components/LoanDetailModal'
+import { EligibilityPanel, MemberActivity, StatusModal } from '../components/MemberStanding'
 import { Modal } from '../components/Modal'
 import { UserStatusBadge } from '../components/StatusBadge'
 import { Badge, Button, Card, EmptyState, Field, Input, Select, Skeleton, Tabs } from '../components/ui'
@@ -97,14 +99,16 @@ function EditMemberModal({ member, open, onClose }: { member: User; open: boolea
   )
 }
 
-type Tab = 'loans' | 'history' | 'holds' | 'fines'
+type Tab = 'loans' | 'history' | 'holds' | 'fines' | 'activity'
 
 export default function MemberDetailPage() {
   const { id } = useParams()
   const memberId = Number(id)
-  const { isAdmin } = useAuth()
+  const { isAdmin, user: me } = useAuth()
   const toast = useToast()
   const money = useMoney()
+  const [changingStatus, setChangingStatus] = useState(false)
+  const [openLoan, setOpenLoan] = useState<number | null>(null)
   const navigate = useNavigate()
   const qc = useQueryClient()
   const [tab, setTab] = useState<Tab>('loans')
@@ -190,6 +194,19 @@ export default function MemberDetailPage() {
             <Button variant="outline" size="sm" onClick={() => setAddingFine(true)}>
               <Plus className="size-4" /> Fine
             </Button>
+            {me?.id !== m.id && (m.role === 'MEMBER' || isAdmin) && (
+              <Button variant="outline" size="sm" onClick={() => setChangingStatus(true)}>
+                {m.status === 'ACTIVE' ? (
+                  <>
+                    <Ban className="size-4 text-rose-500" /> Suspend
+                  </>
+                ) : (
+                  <>
+                    <RotateCcw className="size-4" /> Reactivate
+                  </>
+                )}
+              </Button>
+            )}
             {isAdmin && (
               <ConfirmButton
                 variant="outline"
@@ -226,6 +243,7 @@ export default function MemberDetailPage() {
             </div>
           ))}
         </div>
+        <EligibilityPanel memberId={m.id} />
       </Card>
 
       <Card className="mt-6">
@@ -238,15 +256,20 @@ export default function MemberDetailPage() {
               { value: 'holds', label: 'Holds', count: holds.data?.length },
               { value: 'fines', label: 'Fines', count: fines.data?.totalElements },
               { value: 'history', label: 'History' },
+              { value: 'activity', label: 'Activity' },
             ]}
           />
         </div>
         {tab === 'loans' &&
-          (active.data ? <LoansTable loans={active.data.content} staffActions emptyTitle="Nothing on loan" /> : <Skeleton className="m-5 h-24" />)}
+          (active.data ? (
+            <LoansTable loans={active.data.content} staffActions emptyTitle="Nothing on loan" onOpen={(l) => setOpenLoan(l.id)} />
+          ) : (
+            <Skeleton className="m-5 h-24" />
+          ))}
         {tab === 'history' &&
           (history.data ? (
             <>
-              <LoansTable loans={history.data.content} emptyTitle="No past loans" />
+              <LoansTable loans={history.data.content} emptyTitle="No past loans" onOpen={(l) => setOpenLoan(l.id)} />
               <p className="px-5 py-3 text-sm">
                 <Link to={`/circulation?tab=ALL&member=${m.id}`} className="font-medium text-indigo-600 hover:underline dark:text-indigo-400">
                   Search and filter all of {m.fullName}'s transactions
@@ -259,10 +282,13 @@ export default function MemberDetailPage() {
         {tab === 'holds' && (holds.data ? <HoldsTable holds={holds.data} staffActions emptyTitle="No active holds" /> : <Skeleton className="m-5 h-24" />)}
         {tab === 'fines' &&
           (fines.data ? <FinesTable fines={fines.data.content} staffActions emptyTitle="No fines" /> : <Skeleton className="m-5 h-24" />)}
+        {tab === 'activity' && <MemberActivity memberId={m.id} />}
       </Card>
 
       <EditMemberModal member={m} open={editing} onClose={() => setEditing(false)} />
       <AddFineModal open={addingFine} onClose={() => setAddingFine(false)} member={m} />
+      {changingStatus && <StatusModal member={m} onClose={() => setChangingStatus(false)} />}
+      <LoanDetailModal loanId={openLoan} onClose={() => setOpenLoan(null)} />
     </>
   )
 }

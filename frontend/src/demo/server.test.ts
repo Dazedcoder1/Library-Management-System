@@ -213,6 +213,32 @@ describe('demo server', () => {
     expect((await call('GET', '/dashboard/activity', member)).status).toBe(403)
   })
 
+  it('manages members the way the server does: sorting, eligibility, suspension and activity', async () => {
+    const admin = await login('admin@library.local', 'admin123')
+    const member = await login('member@library.local', 'member123')
+    const me = (await call('GET', '/auth/me', member)).body
+
+    const byLoans = (await call('GET', '/users?role=MEMBER&sort=loans&size=100', admin)).body.content
+    for (let i = 1; i < byLoans.length; i++) expect(byLoans[i - 1].activeLoans).toBeGreaterThanOrEqual(byLoans[i].activeLoans)
+    const withLoans = (await call('GET', '/users?standing=loans&size=100', admin)).body.content
+    expect(withLoans.every((u: { activeLoans: number }) => u.activeLoans > 0)).toBe(true)
+    expect((await call('GET', '/users?sort=richest', admin)).status).toBe(400)
+
+    const before = (await call('GET', `/users/${me.id}/eligibility`, admin)).body
+    expect(before).toMatchObject({ maxActiveLoans: expect.any(Number), activeLoans: me.activeLoans })
+    expect((await call('POST', `/users/${me.id}/suspend`, admin, { reason: 'Card reported lost' })).body.status).toBe('SUSPENDED')
+    const after = (await call('GET', `/users/${me.id}/eligibility`, admin)).body
+    expect(after.canBorrow).toBe(false)
+    expect(after.problems[0]).toContain('suspended')
+    expect((await call('POST', `/users/${me.id}/suspend`, admin, {})).status).toBe(409)
+    expect((await call('POST', `/users/${me.id}/reactivate`, admin, {})).body.status).toBe('ACTIVE')
+
+    const activity = (await call('GET', `/users/${me.id}/activity`, admin)).body
+    expect(activity[0].details).toContain('reactivated')
+    expect(activity[1].details).toContain('Card reported lost')
+    expect((await call('GET', `/users/${me.id}/activity`, member)).status).toBe(403)
+  })
+
   it('looks up an ISBN from the browser and points out a book already saved under it', async () => {
     const asked: string[] = []
     vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {

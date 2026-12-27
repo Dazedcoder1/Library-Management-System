@@ -1,6 +1,7 @@
 import { http, request, type Query } from './client'
 import type {
   IsbnLookup,
+  MemberEligibility,
   AppNotification,
   AuthResponse,
   BookDetail,
@@ -118,10 +119,16 @@ export const booksApi = {
   fileLink: (id: number) => http.get<FileLink>(`/books/${id}/file`),
 }
 
+export type MemberSort = 'name' | 'newest' | 'oldest' | 'loans' | 'overdue' | 'fines'
+export type MemberStanding = 'loans' | 'overdue' | 'fines'
+
 export interface UserQuery extends Query {
   q?: string
   role?: Role | ''
   status?: UserStatus | ''
+  /** Only members with books out, overdue books or unpaid fines. */
+  standing?: MemberStanding | ''
+  sort?: MemberSort
   page?: number
   size?: number
 }
@@ -154,6 +161,10 @@ export const usersApi = {
   update: (id: number, body: { fullName: string; phone?: string | null; status: UserStatus; role?: Role }) =>
     http.put<User>(`/users/${id}`, body),
   remove: (id: number) => http.del(`/users/${id}`),
+  eligibility: (id: number) => http.get<MemberEligibility>(`/users/${id}/eligibility`),
+  activity: (id: number) => http.get<ActivityEntry[]>(`/users/${id}/activity`),
+  suspend: (id: number, reason?: string) => http.post<User>(`/users/${id}/suspend`, { reason: reason || null }),
+  reactivate: (id: number, reason?: string) => http.post<User>(`/users/${id}/reactivate`, { reason: reason || null }),
 }
 
 export type LoanFilter = 'ACTIVE' | 'OVERDUE' | 'RETURNED' | 'LOST' | 'ALL'
