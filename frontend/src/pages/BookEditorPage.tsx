@@ -211,6 +211,7 @@ export default function BookEditorPage() {
                   <Input id={fid} value={form.isbn} onChange={set('isbn')} inputMode="numeric" placeholder="9780143127550" />
                   <ScanButton
                     label="Scan the book's barcode"
+                    expect="isbn"
                     onScan={(code) => {
                       const isbn = code.replace(/[^0-9Xx]/g, '')
                       setForm((f) => ({ ...f, isbn }))

@@ -91,7 +91,7 @@ These accounts exist only in the demo. A real library starts with no accounts an
   - Sort by due date, issue date, return date, title or member, and show 10, 20, 50 or 100 rows per page.
   - Filters stay in the page address, so a filtered view can be bookmarked or shared.
   - Open any transaction for its full detail and renewal history, and print a receipt that shows the member's card number, not their contact details.
-- **Phone barcode scanning:** scan cards and copy barcodes with the phone's camera at the desk, in browsers that support it.
+- **Barcode and QR scanning:** scan cards, copy barcodes, ISBNs and receipts with the camera in browsers that support it (Chrome on Android, Chrome and Edge on many computers). Pick the camera, turn on the torch, or type the code instead. A code that looks like the wrong label (an ISBN in the card field, say) is shown for a second look rather than used, and a scan only fills the field: issuing, returning and paying still need their own confirm. USB barcode scanners work anywhere, since they type into the field and press Enter.
 - **Book inventory:** a catalogue editor with ISBN lookup from Open Library, cover uploads, book files (PDF, EPUB or text, up to 50 MB) for members to download, and copies with barcodes, shelf locations and statuses.
 - **Members:** search, borrowing history, fines, and suspend or reactivate.
 - **Reservations** and **fines:** hold queues, overdue fines per day with a cap per loan, lost-item fees, manual charges, payments and waivers with a note.
