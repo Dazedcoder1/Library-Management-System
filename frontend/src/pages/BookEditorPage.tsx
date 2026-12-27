@@ -3,13 +3,15 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Sparkles } from 'lucide-react'
-import { booksApi, lookupIsbn } from '../api/endpoints'
-import type { BookRequest } from '../api/types'
+import { booksApi, isbnApi } from '../api/endpoints'
+import type { BookRequest, IsbnLookup } from '../api/types'
 import { ApiError, errorMessage } from '../api/client'
 import { useToast } from '../hooks/toast'
 import { GENRES, LANGUAGES } from '../lib/constants'
 import { BookCover } from '../components/BookCover'
 import { Button, Card, Field, Input, PageHeader, Select, Skeleton, Textarea } from '../components/ui'
+import { IsbnPreview, foundValues, type MetadataField } from '../components/IsbnPreview'
+import { isIsbn } from '../lib/scanCodes'
 
 interface FormState {
   isbn: string
@@ -67,6 +69,7 @@ export default function BookEditorPage() {
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
   const [looking, setLooking] = useState(false)
+  const [lookup, setLookup] = useState<IsbnLookup | null>(null)
 
   const existing = useQuery({ queryKey: ['book', bookId], queryFn: () => booksApi.get(bookId), enabled: editing })
 
@@ -98,36 +101,42 @@ export default function BookEditorPage() {
     setForm((f) => ({ ...f, [k]: e.target.value }))
 
   const fetchDetails = async (scanned?: string) => {
-    const isbn = scanned ?? form.isbn
-    if (!isbn.trim()) {
+    const isbn = (scanned ?? form.isbn).trim()
+    if (!isbn) {
       setErrors({ isbn: 'Enter an ISBN first' })
       return
     }
+    if (!isIsbn(isbn)) {
+      setErrors({ isbn: 'Check the digits: an ISBN has 10 or 13, and the last one is a check digit' })
+      return
+    }
+    setErrors((e) => ({ ...e, isbn: '' }))
     setLooking(true)
     try {
-      const data = await lookupIsbn(isbn)
-      if (!data) {
-        toast.info('Open Library has no record for that ISBN.')
+      const result = await isbnApi.lookup(isbn)
+      const duplicate = result.existing && result.existing.id !== (editing ? bookId : undefined)
+      if (!result.found && !duplicate) {
+        toast.info(`${result.provider} has no record for that ISBN. You can type the details in.`)
         return
       }
-      const year = data.publish_date?.match(/\d{4}/)?.[0] ?? ''
-      setForm((f) => ({
-        ...f,
-        title: data.title ?? f.title,
-        subtitle: data.subtitle ?? f.subtitle,
-        authors: data.authors?.map((a) => a.name).join(', ') || f.authors,
-        publisher: data.publishers?.[0]?.name ?? f.publisher,
-        publishedYear: year || f.publishedYear,
-        pages: data.number_of_pages ? String(data.number_of_pages) : f.pages,
-        coverUrl: data.cover?.large ?? data.cover?.medium ?? f.coverUrl,
-        tags: f.tags || (data.subjects ?? []).slice(0, 5).map((s) => s.name).join(', '),
-      }))
-      toast.success('Filled in details from Open Library')
+      if (result.found && !duplicate && Object.keys(foundValues(result)).length === 0) {
+        toast.info(`${result.provider} has this ISBN but no details for it. You can type them in.`)
+        return
+      }
+      setLookup(result)
     } catch (err) {
-      toast.error(errorMessage(err))
+      if (err instanceof ApiError && err.fieldErrors?.isbn) setErrors((e) => ({ ...e, isbn: err.fieldErrors!.isbn }))
+      else toast.error(errorMessage(err))
     } finally {
       setLooking(false)
     }
+  }
+
+  const applyDetails = (values: Partial<Record<MetadataField, string>>) => {
+    setForm((f) => ({ ...f, ...values }))
+    setLookup(null)
+    const n = Object.keys(values).length
+    toast.success(`Filled in ${n} ${n === 1 ? 'detail' : 'details'}. Check them, then save.`)
   }
 
   const submit = async (e: FormEvent) => {
@@ -329,6 +338,15 @@ export default function BookEditorPage() {
           </div>
         </div>
       </form>
+      {lookup && (
+        <IsbnPreview
+          lookup={lookup}
+          current={form}
+          editingId={editing ? bookId : undefined}
+          onApply={applyDetails}
+          onClose={() => setLookup(null)}
+        />
+      )}
     </>
   )
 }

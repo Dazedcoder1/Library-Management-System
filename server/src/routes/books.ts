@@ -3,6 +3,7 @@ import { addCopies, createBook, deleteBook, dropStored, normalizeIsbn, readBook,
 import { isStaff } from '../context'
 import { count, one } from '../db'
 import { ApiException, badRequest, conflict, forbidden, notFound } from '../errors'
+import { cleanIsbn, isbnForms } from '../metadata'
 import type { AppEnv } from '../http'
 import { activeUser, deps, readJson, signedIn, staff } from '../http'
 import {
@@ -245,12 +246,17 @@ export function bookRoutes(app: Hono<AppEnv>) {
           return value === '' ? null : value
         }
         const isbn = normalizeIsbn(get('isbn'))
-        if (isbn !== null && (seen.has(isbn) || (await count(tx, 'select count(*) as n from books where isbn = $1', [isbn])) > 0)) {
+        const forms = isbn === null ? [] : cleanIsbn(isbn) ? isbnForms(isbn) : [isbn]
+        if (
+          isbn !== null &&
+          (forms.some((f) => seen.has(f)) ||
+            (await count(tx, `select count(*) as n from books where isbn in (${forms.map((_, i) => `$${i + 1}`).join(', ')})`, forms)) > 0)
+        ) {
           skipped++
           errors.push(`Row ${line}: ISBN ${isbn} is already in the catalogue, skipped.`)
           continue
         }
-        if (isbn !== null) seen.add(isbn)
+        for (const f of forms) seen.add(f)
         let input: BookInput
         try {
           const ints = ['publishedyear', 'pages', 'copies'].map((name) => {

@@ -8,6 +8,7 @@
 import seed from './seed.json'
 import freeBooks from './free-books.json'
 import { textBody, textChapters } from './text'
+import { cleanIsbn, isbnForms, openLibraryLookup } from './isbn'
 import type { Illustration } from '../api/types'
 
 const STORE_KEY = 'shelfwise.demo.v4'
@@ -728,7 +729,8 @@ function applyBook(b: BookE, body: Record<string, unknown>) {
   if (buyUrl && !/^https:\/\//i.test(buyUrl)) errors.buyUrl = 'Enter a web address that starts with https://'
   invalid(errors)
   const isbn = normalizeIsbn(body.isbn)
-  if (isbn && db().books.some((o) => o.id !== b.id && o.isbn === isbn)) throw conflict('A book with this ISBN is already in the catalogue.')
+  const forms = isbn ? (cleanIsbn(isbn) ? isbnForms(isbn) : [isbn]) : []
+  if (isbn && db().books.some((o) => o.id !== b.id && o.isbn !== null && forms.includes(o.isbn))) throw conflict('A book with this ISBN is already in the catalogue.')
   const num = (v: unknown) => (v === null || v === undefined || v === '' ? null : Number(v))
   b.isbn = isbn
   b.title = String(body.title).trim()
@@ -1186,6 +1188,31 @@ on('GET', '/books', (ctx) => {
   return paginate(rows, q.get('page'), q.get('size'), bookSummary)
 })
 on('GET', '/books/genres', () => genres())
+
+on('GET', '/isbn/:s', async (ctx, _id, raw) => {
+  requireStaff(ctx)
+  const isbn = cleanIsbn(decodeURIComponent(raw))
+  if (!isbn) {
+    throw new HttpError(400, "That isn't a valid ISBN. Check the 10 or 13 digits, including the last one.", {
+      isbn: 'Check the digits: this ISBN-10 or ISBN-13 has the wrong check digit or length',
+    })
+  }
+  const forms = isbnForms(isbn)
+  const found = db().books.find((b) => b.isbn !== null && forms.includes(b.isbn))
+  let metadata
+  try {
+    metadata = await openLibraryLookup(isbn)
+  } catch {
+    throw new HttpError(502, "Open Library didn't answer. Try again in a minute, or type the details in.")
+  }
+  return {
+    isbn,
+    provider: 'Open Library',
+    found: metadata !== null,
+    metadata,
+    existing: found ? { id: found.id, title: found.title, authors: found.authors } : null,
+  }
+})
 on('GET', '/books/export', (ctx) => {
   requireStaff(ctx)
   return new Response(exportCsv(), { status: 200, headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="shelfwise-catalogue.csv"' } })
@@ -2482,7 +2509,7 @@ function json(status: number, body: unknown) {
   return new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 }
 
-const REASONS: Record<number, string> = { 400: 'Bad Request', 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found', 409: 'Conflict', 500: 'Internal Server Error' }
+const REASONS: Record<number, string> = { 400: 'Bad Request', 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found', 409: 'Conflict', 500: 'Internal Server Error', 502: 'Bad Gateway' }
 
 /** Drop-in for fetch() on /api URLs. */
 export async function demoFetch(url: string, init: RequestInit = {}): Promise<Response> {
