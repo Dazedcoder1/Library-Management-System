@@ -213,6 +213,33 @@ describe('demo server', () => {
     expect((await call('GET', '/dashboard/activity', member)).status).toBe(403)
   })
 
+  it('manages copies the way the server does: summary, filters, bulk changes and history', async () => {
+    const admin = await login('admin@library.local', 'admin123')
+    const summary = (await call('GET', '/inventory/summary', admin)).body
+    expect(summary.titles).toBe(TITLES)
+    expect(summary.copies).toBe(Object.values(summary.byStatus as Record<string, number>).reduce((a, b) => a + b, 0))
+
+    const list = (await call('GET', '/copies?q=dune&size=5', admin)).body
+    expect(list.content.length).toBeGreaterThan(0)
+    expect(list.content[0]).toMatchObject({ bookTitle: 'Dune', condition: 'GOOD' })
+    expect((await call('GET', '/copies?sort=nope', admin)).status).toBe(400)
+    expect((await call('GET', '/copies', undefined)).status).toBe(401)
+
+    const free = list.content.filter((c: { status: string }) => c.status !== 'ON_LOAN').map((c: { id: number }) => c.id)
+    const changed = await call('POST', '/copies/bulk', admin, { ids: free, shelfLocation: 'Z-9', condition: 'FAIR' })
+    expect(changed.body.updated).toBe(free.length)
+    expect((await call('GET', '/copies?shelf=z-9&condition=FAIR', admin)).body.totalElements).toBe(free.length)
+    expect((await call('POST', '/copies/bulk', admin, { ids: free })).status).toBe(400)
+
+    const onLoan = (await call('GET', '/copies?status=ON_LOAN&size=1', admin)).body.content[0]
+    const refused = await call('POST', '/copies/bulk', admin, { ids: [onLoan.id], status: 'WITHDRAWN' })
+    expect(refused.status).toBe(409)
+    expect(refused.body.message).toContain(onLoan.barcode)
+    expect((await call('GET', `/copies/${onLoan.id}/loans`, admin)).body.some((l: { status: string }) => l.status === 'ACTIVE')).toBe(true)
+
+    expect((await call('GET', '/inventory/summary', admin)).body.titles).toBe(TITLES)
+  })
+
   it('keeps changes across a reload of the data', async () => {
     const reg = await call('POST', '/auth/register', undefined, { fullName: 'Asha', email: 'asha@test.local', password: 'password1' })
     expect(reg.status).toBe(201)

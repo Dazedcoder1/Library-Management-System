@@ -1,6 +1,7 @@
 import {
   ArrowLeftRight,
   BellRing,
+  BookCopy,
   BookHeart,
   BookMarked,
   Compass,
@@ -41,7 +42,7 @@ export interface StaffNavGroup {
 
 /**
  * The staff workspace, in the order of the librarian plan. Sections that aren't built yet
- * (Manage copies, Reports) are left out until they exist, so every link here works.
+ * (Reports) are left out until they exist, so every link here works.
  */
 export const staffNav: StaffNavGroup[] = [
   {
@@ -50,6 +51,7 @@ export const staffNav: StaffNavGroup[] = [
       { to: '/dashboard', label: 'Overview', icon: LayoutDashboard, key: 'o', mobile: true },
       { to: '/circulation', label: 'Circulation desk', short: 'Desk', icon: ArrowLeftRight, key: 'c', mobile: true },
       { to: '/catalogue', label: 'Book inventory', short: 'Books', icon: Library, key: 'i', mobile: true, match: ['/books'] },
+      { to: '/copies', label: 'Manage copies', short: 'Copies', icon: BookCopy, key: 'k' },
       { to: '/members', label: 'Members', icon: Users, key: 'm', mobile: true },
       { to: '/holds', label: 'Reservations', short: 'Holds', icon: BookMarked, key: 'r', mobile: true },
       { to: '/fines', label: 'Fines and payments', icon: Receipt, key: 'f' },

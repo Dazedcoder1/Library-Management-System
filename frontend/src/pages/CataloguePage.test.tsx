@@ -1,10 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { screen } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { CataloguePage } from './CataloguePage'
-import { mockApi, renderApp } from '../test/utils'
+import { mockApi, renderApp, staffUser } from '../test/utils'
+import { tokenStore } from '../api/client'
 import type { BookSummary, Page } from '../api/types'
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  tokenStore.clear()
+})
 
 const book = (over: Partial<BookSummary>): BookSummary => ({
   id: 1,
@@ -64,5 +68,33 @@ describe('CataloguePage', () => {
     })
     renderApp(<CataloguePage />, { route: '/catalogue?q=zzz', path: '/catalogue' })
     expect(await screen.findByText('No books match')).toBeInTheDocument()
+  })
+
+  it('checks an import file before importing it', async () => {
+    tokenStore.set('staff-token')
+    const imports = vi.fn((url: URL) =>
+      url.searchParams.get('dryRun') === 'true'
+        ? { imported: 2, skipped: 1, errors: ['Row 4: authors - must not be blank'], dryRun: true }
+        : { imported: 2, skipped: 1, errors: ['Row 4: authors - must not be blank'] },
+    )
+    mockApi({
+      '/api/auth/me': staffUser,
+      '/api/books': { content: [], page: 0, size: 24, totalElements: 0, totalPages: 0 },
+      '/api/books/genres': [],
+      'POST /api/books/import': imports,
+    })
+    renderApp(<CataloguePage />, { route: '/catalogue', path: '/catalogue' })
+    fireEvent.click(await screen.findByRole('button', { name: /Import/ }))
+    const dialog = await screen.findByRole('dialog')
+    const input = dialog.querySelector('input[type="file"]') as HTMLInputElement
+    fireEvent.change(input, { target: { files: [new File(['title,authors\n'], 'books.csv', { type: 'text/csv' })] } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Check the file' }))
+    expect(await within(dialog).findByText(/Nothing is saved yet/)).toBeInTheDocument()
+    expect(within(dialog).getByText('Row 4: authors - must not be blank')).toBeInTheDocument()
+    expect(imports).toHaveBeenCalledTimes(1)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Import 2 books' }))
+    await waitFor(() => expect(imports).toHaveBeenCalledTimes(2))
+    expect((imports.mock.calls[1] as unknown as [URL])[0].searchParams.get('dryRun')).toBeNull()
+    expect(await within(dialog).findByText(/Imported/)).toBeInTheDocument()
   })
 })

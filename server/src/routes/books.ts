@@ -12,8 +12,9 @@ import {
 import { Check, blankToNull, clamp, idParam, intParam } from '../validate'
 
 const UNREADABLE = "The request couldn't be read. Please check the values and try again."
-const STAFF_SETTABLE = ['AVAILABLE', 'DAMAGED', 'LOST', 'WITHDRAWN']
-const COPY_STATUSES = ['AVAILABLE', 'ON_LOAN', 'ON_HOLD_SHELF', 'DAMAGED', 'LOST', 'WITHDRAWN']
+export const STAFF_SETTABLE = ['AVAILABLE', 'DAMAGED', 'LOST', 'WITHDRAWN']
+export const COPY_STATUSES = ['AVAILABLE', 'ON_LOAN', 'ON_HOLD_SHELF', 'DAMAGED', 'LOST', 'WITHDRAWN']
+export const COPY_CONDITIONS = ['NEW', 'GOOD', 'FAIR', 'POOR'] as const
 
 export const CSV_HEADER = ['isbn', 'title', 'subtitle', 'authors', 'publisher', 'publishedYear', 'genre', 'language', 'pages',
   'description', 'coverUrl', 'tags', 'copies', 'readUrl', 'price', 'buyUrl']
@@ -152,6 +153,7 @@ export function bookRoutes(app: Hono<AppEnv>) {
     const v = new Check(await readJson(c))
     const status = v.oneOf('status', COPY_STATUSES)
     const shelf = v.str('shelfLocation', { max: 60 })
+    const condition = v.oneOf('condition', COPY_CONDITIONS)
     v.done()
     const copy = await db.tx(async (tx) => {
       const cp = await one(tx, 'select c.*, b.title from copies c join books b on b.id = c.book_id where c.id = $1 for update', [id])
@@ -166,6 +168,11 @@ export function bookRoutes(app: Hono<AppEnv>) {
           `marked copy ${cp.barcode} of ${cp.title} as ${status.toLowerCase().replace(/_/g, ' ')}`, now(), { type: 'BOOK', id: cp.book_id })
       }
       if (shelf !== null) await tx.query('update copies set shelf_location = $2 where id = $1', [id, blankToNull(shelf)])
+      if (condition !== null && condition !== cp.condition) {
+        await tx.query('update copies set condition = $2 where id = $1', [id, condition])
+        await record(tx, actor, 'COPY_CONDITION', `noted copy ${cp.barcode} of ${cp.title} as in ${condition.toLowerCase()} condition`, now(),
+          { type: 'BOOK', id: cp.book_id })
+      }
       return one(tx, `${COPY_SELECT} where c.id = $1`, [id])
     })
     return c.json(copyDto(copy!))
@@ -218,7 +225,10 @@ export function bookRoutes(app: Hono<AppEnv>) {
     if (!col.has('title') || !col.has('authors')) {
       throw badRequest("The first row must be a header with at least 'title' and 'authors' columns.")
     }
-    const result = await db.tx(async (tx) => {
+    // With ?dryRun=true every row is checked and written inside a transaction that is then rolled back, so staff
+    // see exactly what would be imported and which rows would fail before anything changes.
+    const dryRun = c.req.query('dryRun') === 'true'
+    const run = db.tx(async (tx) => {
       const s = await loadSettings(tx)
       let imported = 0
       let skipped = 0
@@ -274,10 +284,17 @@ export function bookRoutes(app: Hono<AppEnv>) {
         await createBook(tx, input, null, s, now())
         imported++
       }
+      const outcome = { imported, skipped, errors: errors.slice(0, 50) }
+      if (dryRun) throw new DryRun(outcome)
       if (imported > 0) await record(tx, actor, 'IMPORT', `imported ${imported} books from a CSV file`, now())
-      return { imported, skipped, errors: errors.slice(0, 50) }
+      return outcome
     })
-    return c.json(result)
+    try {
+      return c.json(await run)
+    } catch (e) {
+      if (e instanceof DryRun) return c.json({ ...e.outcome, dryRun: true })
+      throw e
+    }
   })
 
   // ---- reviews ----
@@ -345,6 +362,12 @@ export async function uploadedFile(req: Request): Promise<File | null> {
   const file = form.get('file')
   if (file === null) throw new ApiException(400, UNREADABLE)
   return typeof file === 'string' ? null : file
+}
+
+class DryRun extends Error {
+  constructor(readonly outcome: { imported: number; skipped: number; errors: string[] }) {
+    super('dry run')
+  }
 }
 
 export function quote(value: string | null | undefined): string {

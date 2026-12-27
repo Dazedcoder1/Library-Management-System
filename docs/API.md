@@ -48,10 +48,15 @@ Every error returns `{ status, error, message, fieldErrors?: { [field]: message 
 | PUT | `/books/{id}` | staff | `BookRequest` (copies ignored) → `BookDetail` |
 | DELETE | `/books/{id}` | staff | 409 if any copy is on loan |
 | POST | `/books/{id}/copies` | staff | `{ count: 1..50, shelfLocation? }` → `Copy[]` |
-| PATCH | `/copies/{id}` | staff | `{ status?, shelfLocation? }` → `Copy` (status may be AVAILABLE, DAMAGED, LOST, WITHDRAWN; not while on loan) |
+| PATCH | `/copies/{id}` | staff | `{ status?, shelfLocation?, condition? }` → `Copy` (status may be AVAILABLE, DAMAGED, LOST, WITHDRAWN; not while on loan. condition is NEW, GOOD, FAIR or POOR and doesn't change whether it can be lent) |
+| GET | `/inventory/summary` | staff | `{ titles, copies, byStatus: { AVAILABLE, ON_LOAN, ON_HOLD_SHELF, DAMAGED, LOST, WITHDRAWN }, byCondition: { NEW, GOOD, FAIR, POOR } }` (condition counts leave out lost and withdrawn copies) |
+| GET | `/copies` | staff | `?q=&status=&condition=&shelf=&genre=&sort=title\|barcode\|shelf\|status\|newest\|oldest&page=&size=` → `Page<InventoryCopy>` (a `Copy` plus `bookId, bookTitle, bookAuthors, isbn, genre, loanCount`). `q` matches barcode, title, author or ISBN |
+| GET | `/copies/export` | staff | same filters → CSV `barcode,title,authors,isbn,genre,status,condition,shelfLocation,acquiredAt,timesLent` |
+| GET | `/copies/{id}/loans` | staff | the copy's lending history, newest first, up to 100 → `CopyLoan[]` |
+| POST | `/copies/bulk` | staff | `{ ids: number[] (1..200), shelfLocation?, clearShelf?, condition?, status?: AVAILABLE\|DAMAGED\|WITHDRAWN }` → `{ updated }`. All or nothing: 409 naming the copies when any is on loan and a status is set |
 | DELETE | `/copies/{id}` | staff | 409 if on loan |
 | GET | `/books/export` | staff | CSV download (`text/csv`) |
-| POST | `/books/import` | staff | multipart `file` (CSV with header `isbn,title,subtitle,authors,publisher,publishedYear,genre,language,pages,description,coverUrl,tags,copies,readUrl`) → `{ imported, skipped, errors: string[] }` |
+| POST | `/books/import` | staff | multipart `file` (CSV with header `isbn,title,subtitle,authors,publisher,publishedYear,genre,language,pages,description,coverUrl,tags,copies,readUrl`) → `{ imported, skipped, errors: string[] }`. With `?dryRun=true` every row is checked and nothing is saved; the answer adds `dryRun: true` |
 | POST | `/books/{id}/cover` | staff | multipart `file` (JPG, PNG, WebP or GIF, up to 5 MB) stores the picture and points `coverUrl` at it → `BookDetail` |
 | POST | `/books/{id}/file` | staff | multipart `file` (PDF, EPUB or plain text, up to 50 MB) replaces the book's file → `BookDetail` |
 | DELETE | `/books/{id}/file` | staff | removes the book's file → `BookDetail` |

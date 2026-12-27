@@ -106,6 +106,8 @@ function BookRow({ book }: { book: BookSummary }) {
 function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [file, setFile] = useState<File | null>(null)
   const [busy, setBusy] = useState(false)
+  // The file is checked first (nothing saved), then imported once staff have seen what would happen.
+  const [check, setCheck] = useState<ImportResult | null>(null)
   const [result, setResult] = useState<ImportResult | null>(null)
   const toast = useToast()
   const qc = useQueryClient()
@@ -113,9 +115,28 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
   useEffect(() => {
     if (open) {
       setFile(null)
+      setCheck(null)
       setResult(null)
     }
   }, [open])
+
+  const choose = (f: File | null) => {
+    setFile(f)
+    setCheck(null)
+    setResult(null)
+  }
+
+  const runCheck = async () => {
+    if (!file) return
+    setBusy(true)
+    try {
+      setCheck(await booksApi.importCsv(file, true))
+    } catch (err) {
+      toast.error(err)
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const run = async () => {
     if (!file) return
@@ -123,14 +144,18 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
     try {
       const r = await booksApi.importCsv(file)
       setResult(r)
+      setCheck(null)
       toast.success(`Imported ${r.imported} book${r.imported === 1 ? '' : 's'}`)
       void qc.invalidateQueries({ queryKey: ['books'] })
+      void qc.invalidateQueries({ queryKey: ['copies'] })
     } catch (err) {
       toast.error(err)
     } finally {
       setBusy(false)
     }
   }
+
+  const shown = result ?? check
 
   return (
     <Modal
@@ -143,9 +168,15 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
           <Button variant="outline" onClick={onClose}>
             Close
           </Button>
-          <Button onClick={run} loading={busy} disabled={!file}>
-            <Upload className="size-4" /> Import
-          </Button>
+          {check && check.imported > 0 && !result ? (
+            <Button onClick={run} loading={busy}>
+              <Upload className="size-4" /> Import {check.imported} book{check.imported === 1 ? '' : 's'}
+            </Button>
+          ) : (
+            <Button onClick={runCheck} loading={busy} disabled={!file || !!result}>
+              Check the file
+            </Button>
+          )}
         </>
       }
     >
@@ -155,16 +186,34 @@ function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void })
           {file ? file.name : 'Choose a .csv file'}
         </span>
         <span className="text-xs text-slate-500">Tags are separated by semicolons. Rows without a title are skipped.</span>
-        <input type="file" accept=".csv,text/csv" className="sr-only" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+        <input type="file" accept=".csv,text/csv" className="sr-only" onChange={(e) => choose(e.target.files?.[0] ?? null)} />
       </label>
-      {result && (
-        <div className="mt-4 space-y-2 text-sm">
+      {shown && (
+        <div className="mt-4 space-y-2 text-sm" role="status">
           <p className="text-slate-700 dark:text-slate-200">
-            Imported <b>{result.imported}</b>, skipped <b>{result.skipped}</b>.
+            {shown.dryRun ? (
+              shown.imported > 0 ? (
+                <>
+                  Nothing is saved yet. <b>{shown.imported}</b> {shown.imported === 1 ? 'book is' : 'books are'} ready to import
+                  {shown.skipped > 0 && (
+                    <>
+                      , and <b>{shown.skipped}</b> {shown.skipped === 1 ? 'row' : 'rows'} would be skipped
+                    </>
+                  )}
+                  .
+                </>
+              ) : (
+                <>Nothing in this file can be imported. Fix the rows below and check it again.</>
+              )
+            ) : (
+              <>
+                Imported <b>{shown.imported}</b>, skipped <b>{shown.skipped}</b>.
+              </>
+            )}
           </p>
-          {result.errors.length > 0 && (
+          {shown.errors.length > 0 && (
             <ul className="max-h-40 list-disc space-y-1 overflow-y-auto pl-5 text-xs text-rose-600 dark:text-rose-400">
-              {result.errors.map((e, i) => (
+              {shown.errors.map((e, i) => (
                 <li key={i}>{e}</li>
               ))}
             </ul>

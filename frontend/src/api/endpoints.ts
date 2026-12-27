@@ -8,7 +8,12 @@ import type {
   BookRequest,
   BookSummary,
   Copy,
+  CopyCondition,
+  CopyLoan,
   CopyStatus,
+  BulkCopyChange,
+  InventoryCopy,
+  InventorySummary,
   Dashboard,
   DashboardAnalytics,
   Fine,
@@ -85,7 +90,7 @@ export const booksApi = {
   remove: (id: number) => http.del(`/books/${id}`),
   addCopies: (id: number, body: { count: number; shelfLocation?: string | null }) =>
     http.post<Copy[]>(`/books/${id}/copies`, body),
-  updateCopy: (id: number, body: { status?: CopyStatus; shelfLocation?: string | null }) =>
+  updateCopy: (id: number, body: { status?: CopyStatus; shelfLocation?: string | null; condition?: CopyCondition }) =>
     http.patch<Copy>(`/copies/${id}`, body),
   removeCopy: (id: number) => http.del(`/copies/${id}`),
   reviews: (id: number) => http.get<Review[]>(`/books/${id}/reviews`),
@@ -93,10 +98,10 @@ export const booksApi = {
     http.post<Review>(`/books/${id}/reviews`, body),
   removeReview: (id: number) => http.del(`/reviews/${id}`),
   exportCsv: () => request<Response>('/books/export', { raw: true }),
-  importCsv: (file: File) => {
+  importCsv: (file: File, dryRun = false) => {
     const form = new FormData()
     form.append('file', file)
-    return request<ImportResult>('/books/import', { method: 'POST', body: form })
+    return request<ImportResult>(`/books/import${dryRun ? '?dryRun=true' : ''}`, { method: 'POST', body: form })
   },
   uploadCover: (id: number, file: File) => {
     const form = new FormData()
@@ -118,6 +123,25 @@ export interface UserQuery extends Query {
   status?: UserStatus | ''
   page?: number
   size?: number
+}
+
+export interface CopyQuery extends Query {
+  q?: string
+  status?: CopyStatus | ''
+  condition?: CopyCondition | ''
+  shelf?: string
+  genre?: string
+  sort?: string
+  page?: number
+  size?: number
+}
+
+export const inventoryApi = {
+  summary: () => http.get<InventorySummary>('/inventory/summary'),
+  copies: (q: CopyQuery) => http.get<Page<InventoryCopy>>('/copies', q),
+  history: (id: number) => http.get<CopyLoan[]>(`/copies/${id}/loans`),
+  bulk: (body: BulkCopyChange) => http.post<{ updated: number }>('/copies/bulk', body),
+  exportCsv: (q: CopyQuery) => request<Response>('/copies/export', { raw: true, query: { ...q, page: undefined, size: undefined, sort: undefined } }),
 }
 
 export const usersApi = {

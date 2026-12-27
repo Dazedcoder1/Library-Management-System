@@ -373,6 +373,7 @@ export function copyDto(r: Row) {
     barcode: r.barcode,
     status: r.status,
     shelfLocation: r.shelf_location,
+    condition: r.condition ?? 'GOOD',
     acquiredAt: r.acquired_at,
     dueAt: r.status === 'ON_LOAN' ? (r.loan_due_at ?? null) : null,
   }

@@ -345,6 +345,16 @@ create table loan_renewals (
 create index idx_loan_renewals_loan on loan_renewals (loan_id);
 `,
   },
+  {
+    version: 12,
+    name: 'copy condition',
+    sql: `
+-- How worn each physical copy is (NEW, GOOD, FAIR or POOR), kept apart from whether it can be lent (status).
+-- Only adds a column with a default, so existing copies read as GOOD. Rolling back means dropping the column.
+alter table copies add column condition varchar(10) not null default 'GOOD';
+create index idx_copies_status on copies (status);
+`,
+  },
 ]
 
 /** Brings the schema up to date. Safe to run from several copies of the server at once. */

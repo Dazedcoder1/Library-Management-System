@@ -15,6 +15,7 @@ const BookDetailPage = lazy(() => import('./pages/BookDetailPage'))
 const BookEditorPage = lazy(() => import('./pages/BookEditorPage'))
 const CirculationPage = lazy(() => import('./pages/CirculationPage'))
 const HoldsPage = lazy(() => import('./pages/HoldsPage'))
+const CopiesPage = lazy(() => import('./pages/CopiesPage'))
 const FinesPage = lazy(() => import('./pages/FinesPage'))
 const MembersPage = lazy(() => import('./pages/MembersPage'))
 const MemberDetailPage = lazy(() => import('./pages/MemberDetailPage'))
@@ -75,6 +76,7 @@ export function App() {
           <Route path="books/:id/edit" element={<RequireStaff><BookEditorPage /></RequireStaff>} />
           <Route path="circulation" element={<RequireStaff><CirculationPage /></RequireStaff>} />
           <Route path="holds" element={<RequireStaff><HoldsPage /></RequireStaff>} />
+          <Route path="copies" element={<RequireStaff><CopiesPage /></RequireStaff>} />
           <Route path="fines" element={<RequireStaff><FinesPage /></RequireStaff>} />
           <Route path="members" element={<RequireStaff><MembersPage /></RequireStaff>} />
           <Route path="members/:id" element={<RequireStaff><MemberDetailPage /></RequireStaff>} />

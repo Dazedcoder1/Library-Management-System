@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, BookMarked, BookOpenCheck, BookOpenText, Building2, CalendarDays, ExternalLink, FileText, Globe, Hash, Heart, History, MessageSquareText, Pencil, Plus, RefreshCcw, ShoppingBag, Trash2, Users } from 'lucide-react'
 import { booksApi, holdsApi, readingApi } from '../api/endpoints'
-import type { BookDetail, Copy, CopyStatus, Review } from '../api/types'
+import type { BookDetail, Copy, CopyCondition, CopyStatus, Review } from '../api/types'
 import { ApiError, errorMessage } from '../api/client'
 import { useAuth } from '../hooks/auth'
 import { useToast } from '../hooks/toast'
@@ -13,7 +13,7 @@ import { daysUntil, formatDate, formatRelative } from '../lib/format'
 import { BookCover } from '../components/BookCover'
 import { BookFileCard, CoverUploadButton } from '../components/BookFiles'
 import { StarInput, StarRating } from '../components/StarRating'
-import { CopyStatusBadge, HoldStatusBadge } from '../components/StatusBadge'
+import { CONDITION_LABEL, CopyStatusBadge, HoldStatusBadge } from '../components/StatusBadge'
 import { ConfirmButton } from '../components/ConfirmButton'
 import { Modal } from '../components/Modal'
 import { RenewDialog } from '../components/RenewDialog'
@@ -202,7 +202,8 @@ function CopiesCard({ book }: { book: BookDetail }) {
     onError: (e) => toast.error(e),
   })
   const updateCopy = useMutation({
-    mutationFn: ({ copy, status }: { copy: Copy; status: CopyStatus }) => booksApi.updateCopy(copy.id, { status }),
+    mutationFn: ({ copy, status, condition }: { copy: Copy; status?: CopyStatus; condition?: CopyCondition }) =>
+      booksApi.updateCopy(copy.id, status ? { status } : { condition }),
     onSuccess: () => {
       toast.success('Copy updated')
       refresh()
@@ -237,6 +238,7 @@ function CopiesCard({ book }: { book: BookDetail }) {
               <Th>Barcode</Th>
               <Th>Status</Th>
               <Th className="hidden sm:table-cell">Shelf</Th>
+              <Th className="hidden md:table-cell">Condition</Th>
               <Th className="hidden md:table-cell">Due</Th>
               <Th className="text-right">Actions</Th>
             </tr>
@@ -249,6 +251,20 @@ function CopiesCard({ book }: { book: BookDetail }) {
                   <CopyStatusBadge status={c.status} />
                 </Td>
                 <Td className="hidden sm:table-cell">{c.shelfLocation ?? '—'}</Td>
+                <Td className="hidden md:table-cell">
+                  <Select
+                    aria-label={`Condition of copy ${c.barcode}`}
+                    value={c.condition}
+                    className="h-8 w-24 text-xs"
+                    onChange={(e) => updateCopy.mutate({ copy: c, condition: e.target.value as CopyCondition })}
+                  >
+                    {Object.entries(CONDITION_LABEL).map(([k, v]) => (
+                      <option key={k} value={k}>
+                        {v}
+                      </option>
+                    ))}
+                  </Select>
+                </Td>
                 <Td className="hidden md:table-cell">{c.dueAt ? formatDate(c.dueAt) : '—'}</Td>
                 <Td className="text-right">
                   <div className="flex items-center justify-end gap-1">
