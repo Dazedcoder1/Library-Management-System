@@ -581,3 +581,27 @@ export interface LibrarianAnswer {
   reply: string
   books: BookSummary[]
 }
+
+/** What the library's metadata provider knows about one edition. Every field may be missing. */
+export interface BookMetadata {
+  title: string | null
+  subtitle: string | null
+  authors: string | null
+  publisher: string | null
+  publishedDate: string | null
+  publishedYear: number | null
+  description: string | null
+  language: string | null
+  pages: number | null
+  coverUrl: string | null
+  subjects: string[]
+}
+
+/** The answer to an ISBN lookup, with any book already saved under that ISBN in either form. */
+export interface IsbnLookup {
+  isbn: string
+  provider: string
+  found: boolean
+  metadata: BookMetadata | null
+  existing: { id: number; title: string; authors: string } | null
+}

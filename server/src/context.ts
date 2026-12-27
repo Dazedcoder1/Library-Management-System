@@ -1,5 +1,6 @@
 import type { Db } from './db'
 import type { GutenbergClient } from './gutenberg'
+import type { MetadataClient } from './metadata'
 import type { FileStorage } from './storage'
 
 export interface Config {
@@ -23,6 +24,8 @@ export interface Deps {
   db: Db
   storage: FileStorage
   gutenberg: GutenbergClient
+  /** Where ISBN lookups go. Open Library when unset. */
+  metadata?: MetadataClient
   config: Config
   now: () => Date
   /** Keeps background work alive after the response (Neon's waitUntil). */

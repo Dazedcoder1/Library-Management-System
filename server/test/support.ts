@@ -6,6 +6,8 @@ import { createApp } from '../src/app'
 import type { Config, Deps } from '../src/context'
 import { poolDb, type Db, type Row } from '../src/db'
 import type { GutenbergClient } from '../src/gutenberg'
+import type { BookMetadata, MetadataClient } from '../src/metadata'
+import { ApiException } from '../src/errors'
 import { MemoryStorage } from '../src/storage'
 import { clearTextCache } from '../src/texts'
 
@@ -98,6 +100,20 @@ export class FakeGutenberg implements GutenbergClient {
   }
 }
 
+/** Book details by ISBN, set by each test. A record of null makes the provider fail. */
+export class FakeMetadata implements MetadataClient {
+  readonly name = 'Open Library'
+  records = new Map<string, BookMetadata | null>()
+  calls = 0
+  async lookup(isbn: string) {
+    this.calls++
+    if (!this.records.has(isbn)) return null
+    const r = this.records.get(isbn)
+    if (r === null) throw new ApiException(502, "Open Library didn't answer. Try again in a minute, or type the details in.")
+    return r!
+  }
+}
+
 export interface Res {
   status: number
   body: any // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -111,6 +127,7 @@ let seq = 0
 export class TestLibrary {
   now = START.getTime()
   gutenberg = new FakeGutenberg()
+  metadata = new FakeMetadata()
   storage = new MemoryStorage()
   deferred: Promise<unknown>[] = []
   deps!: Deps
@@ -121,6 +138,7 @@ export class TestLibrary {
   async start(config: Partial<Config> = {}, setUpAdmin = true) {
     this.now = START.getTime()
     this.gutenberg = new FakeGutenberg()
+    this.metadata = new FakeMetadata()
     this.storage = new MemoryStorage()
     this.deferred = []
     const { db, close } = await testDb()
@@ -129,6 +147,7 @@ export class TestLibrary {
       db,
       storage: this.storage,
       gutenberg: this.gutenberg,
+      metadata: this.metadata,
       config: { timeZone: 'UTC', jwtTtlHours: 12, corsOrigins: ['http://localhost:5173'], seedFreeBooks: false, jwtSecret: 'test-secret', ...config },
       now: () => new Date(this.now),
       defer: (p) => { this.deferred.push(p) },

@@ -213,6 +213,36 @@ describe('demo server', () => {
     expect((await call('GET', '/dashboard/activity', member)).status).toBe(403)
   })
 
+  it('looks up an ISBN from the browser and points out a book already saved under it', async () => {
+    const asked: string[] = []
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const url = String(input)
+      asked.push(url)
+      if (url.startsWith('https://openlibrary.org/api/books')) {
+        return new Response(JSON.stringify({ 'ISBN:0441172717': { title: 'Dune', authors: [{ name: 'Frank Herbert' }], publish_date: '1990', number_of_pages: 535 } }))
+      }
+      if (url.startsWith('https://openlibrary.org/isbn/')) return new Response(JSON.stringify({ languages: [{ key: '/languages/eng' }] }))
+      return new Response(null, { status: 404 })
+    })
+    try {
+      const admin = await login('admin@library.local', 'admin123')
+      const found = await call('GET', '/isbn/0441172717', admin)
+      expect(found.status).toBe(200)
+      expect(found.body).toMatchObject({ isbn: '0441172717', found: true, existing: { title: 'Dune' } })
+      expect(found.body.metadata).toMatchObject({ title: 'Dune', authors: 'Frank Herbert', publishedYear: 1990, pages: 535, language: 'English' })
+      expect((await call('GET', '/isbn/0441172718', admin)).status).toBe(400)
+      const member = await login('member@library.local', 'member123')
+      expect((await call('GET', '/isbn/0441172717', member)).status).toBe(403)
+      expect(asked.filter((u) => u.includes('openlibrary')).length).toBe(2)
+
+      // The same book under its ISBN-10 is a duplicate of the ISBN-13 already saved.
+      const dup = await call('POST', '/books', admin, { title: 'Dune again', authors: 'Frank Herbert', isbn: '0-441-17271-7' })
+      expect(dup.status).toBe(409)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('manages copies the way the server does: summary, filters, bulk changes and history', async () => {
     const admin = await login('admin@library.local', 'admin123')
     const summary = (await call('GET', '/inventory/summary', admin)).body
@@ -238,7 +268,8 @@ describe('demo server', () => {
     expect((await call('GET', `/copies/${onLoan.id}/loans`, admin)).body.some((l: { status: string }) => l.status === 'ACTIVE')).toBe(true)
 
     expect((await call('GET', '/inventory/summary', admin)).body.titles).toBe(TITLES)
-  })
+    // It goes through every one of the demo's twenty thousand copies several times.
+  }, 20_000)
 
   it('keeps changes across a reload of the data', async () => {
     const reg = await call('POST', '/auth/register', undefined, { fullName: 'Asha', email: 'asha@test.local', password: 'password1' })

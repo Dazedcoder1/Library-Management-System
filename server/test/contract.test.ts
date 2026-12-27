@@ -216,6 +216,17 @@ describe('answers match what the website expects', () => {
     shaped('ImportResult', ok(await lib.upload('/books/import?dryRun=true', lib.admin, 'b.csv', 'title,authors\nNew,Someone\n')))
   })
 
+  it('for the ISBN lookup', async () => {
+    lib.metadata.records.set('9780441172719', {
+      title: 'Dune', subtitle: null, authors: 'Frank Herbert', publisher: 'Ace', publishedDate: '1990', publishedYear: 1990,
+      description: null, language: 'English', pages: 535, coverUrl: null, subjects: [],
+    })
+    const found = ok(await lib.get('/isbn/9780441172719', lib.admin))
+    shaped('IsbnLookup', found)
+    shaped('BookMetadata', found.metadata)
+    shaped('IsbnLookup', ok(await lib.get('/isbn/9780143127550', lib.admin)))
+  })
+
   it('for errors', async () => {
     const err = ok(await lib.post('/auth/register', null, { fullName: '', email: 'x', password: 'y' }), 400)
     shaped('ApiErrorBody', err)

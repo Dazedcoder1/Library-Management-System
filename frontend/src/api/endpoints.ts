@@ -1,5 +1,6 @@
 import { http, request, type Query } from './client'
 import type {
+  IsbnLookup,
   AppNotification,
   AuthResponse,
   BookDetail,
@@ -301,25 +302,7 @@ export const settingsApi = {
   update: (body: Settings) => http.put<Settings>('/settings', body),
 }
 
-/** Book metadata from Open Library, used to prefill the book editor. */
-export interface OpenLibraryBook {
-  title?: string
-  subtitle?: string
-  authors?: { name: string }[]
-  publishers?: { name: string }[]
-  publish_date?: string
-  number_of_pages?: number
-  cover?: { small?: string; medium?: string; large?: string }
-  subjects?: { name: string }[]
-}
-
-export async function lookupIsbn(isbn: string): Promise<OpenLibraryBook | null> {
-  const clean = isbn.replace(/[^0-9Xx]/g, '')
-  if (!clean) return null
-  const res = await fetch(
-    `https://openlibrary.org/api/books?bibkeys=ISBN:${clean}&format=json&jscmd=data`,
-  )
-  if (!res.ok) throw new Error('Open Library did not answer. Try again later.')
-  const data = (await res.json()) as Record<string, OpenLibraryBook>
-  return data[`ISBN:${clean}`] ?? null
+/** Book details for an ISBN, looked up by the server so provider keys and limits stay there. Nothing is saved. */
+export const isbnApi = {
+  lookup: (isbn: string) => http.get<IsbnLookup>(`/isbn/${encodeURIComponent(isbn.replace(/[\s-]/g, ''))}`),
 }

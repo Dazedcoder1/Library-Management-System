@@ -3,6 +3,7 @@ import type { Db, Row } from './db'
 import { count, one } from './db'
 import type { User } from './context'
 import { conflict, notFound } from './errors'
+import { cleanIsbn, isbnForms } from './metadata'
 import { joinTags, record, releaseCopy, type Settings } from './model'
 import type { FileStorage } from './storage'
 import { Check, blankToNull } from './validate'
@@ -68,7 +69,14 @@ export function normalizeAuthors(authors: string): string {
 /** The columns a book request sets, checking the ISBN isn't already used by another book. */
 async function columns(db: Db, b: BookInput, existing: Row | null) {
   const isbn = normalizeIsbn(b.isbn)
-  if (isbn !== null && isbn !== existing?.isbn && (await count(db, 'select count(*) as n from books where isbn = $1', [isbn])) > 0) {
+  // A valid ISBN-10 and its ISBN-13 are the same book, so either form already saved counts.
+  const forms = isbn === null ? [] : cleanIsbn(isbn) ? isbnForms(isbn) : [isbn]
+  const others = existing ? ' and id <> $' + (forms.length + 1) : ''
+  if (
+    isbn !== null &&
+    isbn !== existing?.isbn &&
+    (await count(db, `select count(*) as n from books where isbn in (${forms.map((_, i) => `$${i + 1}`).join(', ')})${others}`, existing ? [...forms, existing.id] : forms)) > 0
+  ) {
     throw conflict('A book with this ISBN is already in the catalogue.')
   }
   return {
