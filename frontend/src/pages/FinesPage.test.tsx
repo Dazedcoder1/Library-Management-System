@@ -134,6 +134,24 @@ describe('fines and payments workspace', () => {
     expect(receipt).toHaveTextContent('Still owed₹30.00')
   })
 
+  it('keeps the page up when a part payment dialog is closed, and clears a fixed amount error', async () => {
+    setup()
+    renderApp(<FinesPage />)
+    const row = (await screen.findAllByRole('row')).find((r) => within(r).queryByText('Asha Verma'))!
+    fireEvent.click(within(row).getByRole('button', { name: 'Take payment' }))
+    const dialog = await screen.findByRole('dialog')
+    const amount = within(dialog).getByLabelText('Amount received')
+    fireEvent.change(amount, { target: { value: '60' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Record payment' }))
+    expect(await within(dialog).findByText('Only ₹50.00 is owed')).toBeInTheDocument()
+    fireEvent.change(amount, { target: { value: '20' } })
+    expect(within(dialog).queryByText('Only ₹50.00 is owed')).not.toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(screen.getByRole('heading', { name: 'Fines and payments' })).toBeInTheDocument()
+    expect(screen.getByText('Asha Verma')).toBeInTheDocument()
+  })
+
   it('lists payments with their receipts', async () => {
     setup({ 'GET /api/payments': pageOf([payment({})]) })
     renderApp(<FinesPage />, { route: '/fines?status=PAYMENTS' })

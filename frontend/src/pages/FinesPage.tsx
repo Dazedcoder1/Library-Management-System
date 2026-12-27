@@ -95,7 +95,7 @@ export default function FinesPage() {
           aria-label="Period for collected and waived"
           value={period}
           onChange={(e) => update('period', e.target.value === '30' ? null : e.target.value)}
-          className="w-40"
+          className="sm:w-44"
         >
           {PERIODS.map((p) => (
             <option key={p.value} value={p.value}>
