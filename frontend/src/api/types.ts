@@ -605,3 +605,19 @@ export interface IsbnLookup {
   metadata: BookMetadata | null
   existing: { id: number; title: string; authors: string } | null
 }
+
+/** Whether a member can borrow right now under the library's rules, worked out by the server. */
+export interface MemberEligibility {
+  canBorrow: boolean
+  /** Every reason they can't, in the desk's words. Empty when they can. */
+  problems: string[]
+  activeLoans: number
+  maxActiveLoans: number
+  loansLeft: number
+  overdueLoans: number
+  outstandingFines: number
+  /** Unpaid fines at or above this stop borrowing; null when fines never do. */
+  fineBlockThreshold: number | null
+  loanDays: number
+  maxRenewals: number
+}

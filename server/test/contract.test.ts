@@ -216,6 +216,17 @@ describe('answers match what the website expects', () => {
     shaped('ImportResult', ok(await lib.upload('/books/import?dryRun=true', lib.admin, 'b.csv', 'title,authors\nNew,Someone\n')))
   })
 
+  it('for the member profile', async () => {
+    const m = await lib.newMember('Reader')
+    shaped('MemberEligibility', ok(await lib.get(`/users/${m.id}/eligibility`, lib.admin)))
+    shaped('User', ok(await lib.post(`/users/${m.id}/suspend`, lib.admin, { reason: 'test' })))
+    shaped('User', ok(await lib.post(`/users/${m.id}/reactivate`, lib.admin, {})))
+    const activity = ok(await lib.get(`/users/${m.id}/activity`, lib.admin))
+    expect(activity.length).toBeGreaterThan(0)
+    activity.forEach((a: unknown) => shaped('ActivityEntry', a))
+    pageOf('User', ok(await lib.get('/users?sort=newest', lib.admin)))
+  })
+
   it('for the ISBN lookup', async () => {
     lib.metadata.records.set('9780441172719', {
       title: 'Dune', subtitle: null, authors: 'Frank Herbert', publisher: 'Ace', publishedDate: '1990', publishedYear: 1990,

@@ -1518,12 +1518,28 @@ on('GET', '/users', (ctx) => {
   const text = ctx.q.get('q')?.trim().toLowerCase()
   const role = ctx.q.get('role')
   const status = ctx.q.get('status')
+  const standing = ctx.q.get('standing')
+  const sort = ctx.q.get('sort') || 'name'
+  if ((standing && !['loans', 'overdue', 'fines'].includes(standing)) || !['name', 'newest', 'oldest', 'loans', 'overdue', 'fines'].includes(sort)) {
+    throw badRequest("The request couldn't be read. Please check the values and try again.")
+  }
   const rows = db().users
     .filter((u) => !text || [u.fullName, u.email, u.cardNumber].some((f) => f.toLowerCase().includes(text)))
     .filter((u) => !role || u.role === role)
     .filter((u) => !status || u.status === status)
-    .sort((a, b) => a.fullName.localeCompare(b.fullName))
-  return paginate(rows, ctx.q.get('page'), ctx.q.get('size'), userDto)
+    .map((u) => ({ u, d: userDto(u) }))
+    .filter(({ d }) => !standing || (standing === 'loans' ? d.activeLoans > 0 : standing === 'overdue' ? d.overdueLoans > 0 : d.outstandingFines > 0))
+  const byName = (a: { u: UserE }, b: { u: UserE }) => a.u.fullName.localeCompare(b.u.fullName) || a.u.id - b.u.id
+  const order: Record<string, (a: { u: UserE; d: ReturnType<typeof userDto> }, b: { u: UserE; d: ReturnType<typeof userDto> }) => number> = {
+    name: byName,
+    newest: (a, b) => b.u.createdAt - a.u.createdAt || b.u.id - a.u.id,
+    oldest: (a, b) => a.u.createdAt - b.u.createdAt || a.u.id - b.u.id,
+    loans: (a, b) => b.d.activeLoans - a.d.activeLoans || byName(a, b),
+    overdue: (a, b) => b.d.overdueLoans - a.d.overdueLoans || byName(a, b),
+    fines: (a, b) => b.d.outstandingFines - a.d.outstandingFines || byName(a, b),
+  }
+  rows.sort(order[sort])
+  return paginate(rows, ctx.q.get('page'), ctx.q.get('size'), (r) => r.d)
 })
 on('GET', '/users/by-card/:s', (ctx, _id, card) => {
   requireStaff(ctx)
@@ -1560,12 +1576,63 @@ on('PUT', '/users/:id', (ctx, id) => {
   if (status && status !== u.status) {
     record(v, status === 'SUSPENDED' ? 'MEMBER_SUSPENDED' : 'MEMBER_REACTIVATED', `${status === 'SUSPENDED' ? 'suspended' : 'reactivated'} ${name!}`, { type: 'MEMBER', id: u.id })
   }
+  const changed = [name !== u.fullName ? 'name' : null, (blankToNull(ctx.body.phone) ?? null) !== (u.phone ?? null) ? 'phone number' : null].filter(Boolean)
+  if (changed.length) record(v, 'MEMBER_UPDATED', `changed the ${changed.join(' and ')} of ${name!}`, { type: 'MEMBER', id: u.id })
+  if (role && role !== u.role) record(v, 'MEMBER_ROLE', `made ${name!} ${role === 'ADMIN' ? 'an admin' : `a ${role.toLowerCase()}`}`, { type: 'MEMBER', id: u.id })
   u.fullName = name!
   u.phone = blankToNull(ctx.body.phone)
   if (status) u.status = status
   if (role) u.role = role
   return userDto(u)
 })
+on('GET', '/users/:id/eligibility', (ctx, id) => {
+  requireStaff(ctx)
+  const u = requireUser(id)
+  const s = db().settings
+  const now = Date.now()
+  const active = db().loans.filter((l) => l.memberId === u.id && l.status === 'ACTIVE')
+  const problems: string[] = []
+  const block = borrowProblem(u)
+  if (block) problems.push(block)
+  if (active.length >= s.maxActiveLoans) problems.push(`${u.fullName} already has ${active.length} books out, the most allowed.`)
+  return {
+    canBorrow: problems.length === 0,
+    problems,
+    activeLoans: active.length,
+    maxActiveLoans: s.maxActiveLoans,
+    loansLeft: Math.max(0, s.maxActiveLoans - active.length),
+    overdueLoans: active.filter((l) => l.dueAt < now).length,
+    outstandingFines: unpaidTotal(u.id),
+    fineBlockThreshold: s.fineBlockThreshold > 0 ? s.fineBlockThreshold : null,
+    loanDays: s.loanDays,
+    maxRenewals: s.maxRenewals,
+  }
+})
+on('GET', '/users/:id/activity', (ctx, id) => {
+  requireStaff(ctx)
+  const u = requireUser(id)
+  const limit = Math.min(Math.max(Number(ctx.q.get('limit') ?? 50) || 50, 1), 100)
+  return db().activities
+    .filter((a) => (a.entityType === 'MEMBER' && a.entityId === u.id) || a.actorId === u.id)
+    .sort((a, b) => b.createdAt - a.createdAt || b.id - a.id)
+    .slice(0, limit)
+    .map(activityDto)
+})
+function changeStatus(ctx: Ctx, id: number, status: UserE['status']) {
+  const v = requireStaff(ctx)
+  const u = requireUser(id)
+  const reason = blankToNull(ctx.body.reason)
+  if (reason && reason.length > 200) invalid({ reason: 'Keep the reason under 200 characters' })
+  if (u.id === v.id) throw conflict("You can't suspend or reactivate your own account.")
+  if (isStaff(u) && v.role !== 'ADMIN') throw forbidden('Only an admin can suspend or reactivate staff accounts.')
+  if (u.status === status) throw conflict(status === 'SUSPENDED' ? 'This account is already suspended.' : 'This account is already active.')
+  u.status = status
+  const what = `${status === 'SUSPENDED' ? 'suspended' : 'reactivated'} ${u.fullName}${reason ? `: ${reason}` : ''}`
+  record(v, status === 'SUSPENDED' ? 'MEMBER_SUSPENDED' : 'MEMBER_REACTIVATED', what, { type: 'MEMBER', id: u.id })
+  return userDto(u)
+}
+on('POST', '/users/:id/suspend', (ctx, id) => changeStatus(ctx, id, 'SUSPENDED'))
+on('POST', '/users/:id/reactivate', (ctx, id) => changeStatus(ctx, id, 'ACTIVE'))
 on('DELETE', '/users/:id', (ctx, id) => {
   const v = requireAdmin(ctx)
   const s = db()

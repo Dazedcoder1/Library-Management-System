@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Copy as CopyIcon, KeyRound, Search, UserPlus } from 'lucide-react'
-import { usersApi } from '../api/endpoints'
+import { usersApi, type MemberSort, type MemberStanding } from '../api/endpoints'
 import type { Role, UserStatus } from '../api/types'
 import { ApiError, errorMessage } from '../api/client'
 import { useAuth } from '../hooks/auth'
@@ -142,15 +142,17 @@ export default function MembersPage() {
   const [q, setQ] = useState(() => params.get('q') ?? '')
   const [role, setRole] = useState<Role | ''>('')
   const [status, setStatus] = useState<UserStatus | ''>('')
+  const [standing, setStanding] = useState<MemberStanding | ''>(() => (params.get('standing') as MemberStanding | null) ?? '')
+  const [sort, setSort] = useState<MemberSort>('name')
   const [page, setPage] = useState(0)
   const [creating, setCreating] = useState(false)
   const debouncedQ = useDebounce(q.trim(), 300)
 
-  useEffect(() => setPage(0), [debouncedQ, role, status])
+  useEffect(() => setPage(0), [debouncedQ, role, status, standing, sort])
 
   const users = useQuery({
-    queryKey: ['users', 'list', debouncedQ, role, status, page],
-    queryFn: () => usersApi.list({ q: debouncedQ || undefined, role, status, page, size: 20 }),
+    queryKey: ['users', 'list', debouncedQ, role, status, standing, sort, page],
+    queryFn: () => usersApi.list({ q: debouncedQ || undefined, role, status, standing, sort, page, size: 20 }),
     placeholderData: keepPreviousData,
   })
 
@@ -166,19 +168,33 @@ export default function MembersPage() {
         }
       />
       <Card>
-        <div className="flex flex-col gap-3 border-b border-slate-100 px-5 py-4 md:flex-row md:items-center dark:border-slate-800">
+        <div className="flex flex-col gap-3 border-b border-slate-100 px-5 py-4 xl:flex-row xl:items-center dark:border-slate-800">
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
             <Input type="search" aria-label="Search members" autoFocus={params.get('focus') === 'search'} placeholder="Name, email or card number" value={q} onChange={(e) => setQ(e.target.value)} className="pl-9" />
           </div>
-          <div className="flex gap-2">
-            <Select aria-label="Role" value={role} onChange={(e) => setRole(e.target.value as Role | '')} className="w-36">
+          <div className="grid grid-cols-2 gap-2 sm:flex">
+            <Select aria-label="Needs attention" value={standing} onChange={(e) => setStanding(e.target.value as MemberStanding | '')} className="sm:w-44">
+              <option value="">Everyone</option>
+              <option value="loans">Has books out</option>
+              <option value="overdue">Has overdue books</option>
+              <option value="fines">Owes fines</option>
+            </Select>
+            <Select aria-label="Sort members" value={sort} onChange={(e) => setSort(e.target.value as MemberSort)} className="sm:w-44">
+              <option value="name">Name A to Z</option>
+              <option value="newest">Newest members</option>
+              <option value="oldest">Longest members</option>
+              <option value="loans">Most books out</option>
+              <option value="overdue">Most overdue</option>
+              <option value="fines">Highest fines</option>
+            </Select>
+            <Select aria-label="Role" value={role} onChange={(e) => setRole(e.target.value as Role | '')} className="sm:w-36">
               <option value="">All roles</option>
               <option value="MEMBER">Members</option>
               <option value="LIBRARIAN">Librarians</option>
               <option value="ADMIN">Admins</option>
             </Select>
-            <Select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value as UserStatus | '')} className="w-36">
+            <Select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value as UserStatus | '')} className="sm:w-36">
               <option value="">Any status</option>
               <option value="ACTIVE">Active</option>
               <option value="SUSPENDED">Suspended</option>
@@ -193,7 +209,7 @@ export default function MembersPage() {
           </div>
         )}
         {users.isError && <EmptyState title="Couldn't load members" description={errorMessage(users.error)} />}
-        {users.data && users.data.content.length === 0 && <EmptyState title="No members found" description="Try another search." />}
+        {users.data && users.data.content.length === 0 && <EmptyState title="No members found" description={standing ? 'Nobody matches this filter right now.' : 'Try another search.'} />}
         {users.data && users.data.content.length > 0 && (
           <>
             <Table>

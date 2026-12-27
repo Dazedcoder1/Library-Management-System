@@ -97,12 +97,16 @@ Every error returns `{ status, error, message, fieldErrors?: { [field]: message 
 
 | Method | Path | Who | Notes |
 |---|---|---|---|
-| GET | `/users` | staff | `q` (name/email/card), `role`, `status`, `page`, `size` → `Page<User>` |
+| GET | `/users` | staff | `q` (name/email/card), `role`, `status`, `standing` = `loans` \| `overdue` \| `fines` (only members with books out, overdue books or unpaid fines), `sort` = `name` (default) \| `newest` \| `oldest` \| `loans` \| `overdue` \| `fines`, `page`, `size` → `Page<User>` |
 | GET | `/users/{id}` | staff | → `User` |
 | GET | `/users/by-card/{cardNumber}` | staff | → `User` |
 | POST | `/users` | staff | `{ fullName, email, phone?, password, role? }` → `User`. Only ADMIN may set a role other than MEMBER. |
 | PUT | `/users/{id}` | staff | `{ fullName, phone?, status, role? }` → `User`. Role changes are ADMIN only. |
 | DELETE | `/users/{id}` | ADMIN | 409 if active loans or unpaid fines |
+| GET | `/users/{id}/eligibility` | staff | whether the member can borrow now, by the desk's rules → `{ canBorrow, problems: string[], activeLoans, maxActiveLoans, loansLeft, overdueLoans, outstandingFines, fineBlockThreshold \| null, loanDays, maxRenewals }`. Changes nothing |
+| GET | `/users/{id}/activity` | staff | audit trail entries about the account or by the member, newest first, `?limit=` up to 100 → `ActivityEntry[]` |
+| POST | `/users/{id}/suspend` | staff | `{ reason? }` (up to 200 characters, kept in the activity) → `User`. 409 for your own account or one already suspended; only ADMIN may suspend staff |
+| POST | `/users/{id}/reactivate` | staff | `{ reason? }` → `User`. Same limits as suspending |
 
 ## Circulation (loans)
 
