@@ -67,7 +67,7 @@ export function TransactionHistory() {
   const query = toQuery(f)
   const loans = useQuery({
     queryKey: ['loans', 'history', query],
-    queryFn: () => loansApi.list(query),
+    queryFn: ({ signal }) => loansApi.list(query, signal),
     placeholderData: keepPreviousData,
   })
   const librarians = useQuery({ queryKey: ['loans', 'librarians'], queryFn: loansApi.librarians, staleTime: 60_000 })

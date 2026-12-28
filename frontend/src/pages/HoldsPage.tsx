@@ -55,7 +55,7 @@ export default function HoldsPage() {
   const summary = useQuery({ queryKey: ['holds', 'summary'], queryFn: holdsApi.summary })
   const holds = useQuery({
     queryKey: ['holds', tab, debouncedQ, sort, page],
-    queryFn: () => holdsApi.list({ status: tab, q: debouncedQ || undefined, sort, page, size: 20 }),
+    queryFn: ({ signal }) => holdsApi.list({ status: tab, q: debouncedQ || undefined, sort, page, size: 20 }, signal),
     placeholderData: keepPreviousData,
   })
 

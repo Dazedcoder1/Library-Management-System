@@ -68,10 +68,12 @@ interface RequestOptions {
   body?: unknown
   query?: Query
   raw?: boolean
+  /** Lets a search that has been typed over be dropped before its answer arrives. */
+  signal?: AbortSignal
 }
 
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { method = 'GET', body, query, raw } = options
+  const { method = 'GET', body, query, raw, signal } = options
   const headers: Record<string, string> = { Accept: 'application/json' }
   const token = tokenStore.get()
   if (token) headers.Authorization = `Bearer ${token}`
@@ -87,9 +89,11 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   let res: Response
   try {
     const url = `/api${path}${buildQuery(query)}`
-    const init = { method, headers, body: payload }
+    const init: RequestInit = { method, headers, body: payload, signal }
     res = DEMO ? await (await import('../demo/server')).demoFetch(url, init) : await fetch(apiUrl(url), init)
-  } catch {
+  } catch (err) {
+    // A request that was called off isn't a connection problem; let the caller see it was aborted.
+    if (signal?.aborted) throw err
     throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
   }
 
@@ -118,7 +122,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 }
 
 export const http = {
-  get: <T>(path: string, query?: Query) => request<T>(path, { query }),
+  get: <T>(path: string, query?: Query, signal?: AbortSignal) => request<T>(path, { query, signal }),
   post: <T>(path: string, body?: unknown) => request<T>(path, { method: 'POST', body }),
   put: <T>(path: string, body?: unknown) => request<T>(path, { method: 'PUT', body }),
   patch: <T>(path: string, body?: unknown) => request<T>(path, { method: 'PATCH', body }),

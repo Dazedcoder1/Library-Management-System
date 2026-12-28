@@ -291,7 +291,7 @@ export function CataloguePage() {
 
   const books = useQuery({
     queryKey: ['books', 'list', query],
-    queryFn: () => booksApi.list(query),
+    queryFn: ({ signal }) => booksApi.list(query, signal),
     placeholderData: keepPreviousData,
   })
   const genres = useQuery({ queryKey: ['books', 'genres'], queryFn: booksApi.genres, staleTime: 5 * 60_000 })

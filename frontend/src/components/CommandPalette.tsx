@@ -38,12 +38,12 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
 
   const books = useQuery({
     queryKey: ['palette', 'books', q],
-    queryFn: () => booksApi.list({ q, size: 5 }),
+    queryFn: ({ signal }) => booksApi.list({ q, size: 5 }, signal),
     enabled: open && q.length > 1,
   })
   const members = useQuery({
     queryKey: ['palette', 'users', q],
-    queryFn: () => usersApi.list({ q, size: 4 }),
+    queryFn: ({ signal }) => usersApi.list({ q, size: 4 }, signal),
     enabled: open && isStaff && q.length > 1,
   })
   const librarian = useQuery({ queryKey: ['librarian'], queryFn: librarianApi.status, staleTime: 10 * 60_000, retry: false })

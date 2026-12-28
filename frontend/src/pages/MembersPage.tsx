@@ -152,7 +152,7 @@ export default function MembersPage() {
 
   const users = useQuery({
     queryKey: ['users', 'list', debouncedQ, role, status, standing, sort, page],
-    queryFn: () => usersApi.list({ q: debouncedQ || undefined, role, status, standing, sort, page, size: 20 }),
+    queryFn: ({ signal }) => usersApi.list({ q: debouncedQ || undefined, role, status, standing, sort, page, size: 20 }, signal),
     placeholderData: keepPreviousData,
   })
 

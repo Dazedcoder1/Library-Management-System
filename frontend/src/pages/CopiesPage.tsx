@@ -226,7 +226,7 @@ export default function CopiesPage() {
   const summary = useQuery({ queryKey: ['copies', 'summary'], queryFn: inventoryApi.summary })
   const copies = useQuery({
     queryKey: ['copies', 'list', query, page],
-    queryFn: () => inventoryApi.copies({ ...query, page, size: 25 }),
+    queryFn: ({ signal }) => inventoryApi.copies({ ...query, page, size: 25 }, signal),
     placeholderData: keepPreviousData,
   })
   const genres = useQuery({ queryKey: ['books', 'genres'], queryFn: booksApi.genres, staleTime: 5 * 60_000 })
