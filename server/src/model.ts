@@ -113,9 +113,9 @@ export async function alertStaff(db: Db, type: StaffAlert, title: string, messag
     `insert into notifications (user_id, type, title, message, link, created_at, dedupe_key)
      select id, $1, $2, $3, $4, $5, $6 from users
      where role in ('LIBRARIAN', 'ADMIN') and status = 'ACTIVE' and ($7::bigint is null or id <> $7)
-       and not exists (select 1 from staff_preferences p where p.user_id = users.id and p.prefs like '%"' || $1 || '"%')
+       and not exists (select 1 from staff_preferences p where p.user_id = users.id and p.prefs like $8)
      on conflict (user_id, dedupe_key) where dedupe_key is not null do nothing`,
-    [type, truncate(title, 160), truncate(message, 500), link, now, truncate(key, 160), except],
+    [type, truncate(title, 160), truncate(message, 500), link, now, truncate(key, 160), except, `%"${type}"%`],
   )
 }
 
