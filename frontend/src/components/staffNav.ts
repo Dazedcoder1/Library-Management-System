@@ -1,4 +1,5 @@
 import {
+  BarChart3,
   ArrowLeftRight,
   BellRing,
   BookCopy,
@@ -40,10 +41,7 @@ export interface StaffNavGroup {
   items: StaffNavItem[]
 }
 
-/**
- * The staff workspace, in the order of the librarian plan. Sections that aren't built yet
- * (Reports) are left out until they exist, so every link here works.
- */
+/** The staff workspace, in the order of the librarian plan. Every link here leads to a working page. */
 export const staffNav: StaffNavGroup[] = [
   {
     label: 'Workspace',
@@ -55,6 +53,7 @@ export const staffNav: StaffNavGroup[] = [
       { to: '/members', label: 'Members', icon: Users, key: 'm', mobile: true },
       { to: '/holds', label: 'Reservations', short: 'Holds', icon: BookMarked, key: 'r', mobile: true },
       { to: '/fines', label: 'Fines and payments', icon: Receipt, key: 'f' },
+      { to: '/reports', label: 'Reports', icon: BarChart3, key: 'p' },
       { to: '/notifications', label: 'Notifications', icon: BellRing, key: 'n' },
       { to: '/settings', label: 'Settings', icon: Settings, key: 's', admin: true },
     ],

@@ -1008,7 +1008,8 @@ function slotOf(bounds: number[], t: number) {
 function readDate(v: string | null, name: string) {
   if (v === null || v.trim() === '') return null
   const d = v.trim()
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) !== d) {
+  const t = new Date(`${d}T00:00:00Z`)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(t.getTime()) || t.toISOString().slice(0, 10) !== d) {
     throw badRequest(`Use a date like 2026-01-31 for the ${name} date.`)
   }
   return d
@@ -2280,6 +2281,212 @@ on('GET', '/dashboard/activity', (ctx) => {
   requireStaff(ctx)
   return dashboardActivity(ctx.q)
 })
+// reports: the same shapes and figures as the server's, worked out from the browser's own data
+type RGroup = 'day' | 'week' | 'month'
+type RCell = string | number | null
+interface RColumn { key: string; label: string; kind: 'text' | 'number' | 'money' | 'date' | 'datetime' | 'percent' }
+interface RTable { key: string; title: string; note: string | null; columns: RColumn[]; rows: Record<string, RCell>[] }
+const rcol = (key: string, label: string, kind: RColumn['kind'] = 'text'): RColumn => ({ key, label, kind })
+const rfig = (label: string, value: number, kind: 'number' | 'money' = 'number', hint: string | null = null) => ({ label, value, kind, hint })
+const rpct = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 1000) / 10 : 0)
+function rBucket(date: string, group: RGroup) {
+  if (group === 'day') return date
+  if (group === 'month') return `${date.slice(0, 7)}-01`
+  const [y, m, d] = date.split('-').map(Number)
+  return addDate(date, -((new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7))
+}
+function rBuckets(from: string, to: string, group: RGroup) {
+  const out: string[] = []
+  for (let d = rBucket(from, group); d <= to; ) {
+    out.push(d)
+    if (group === 'day') d = addDate(d, 1)
+    else if (group === 'week') d = addDate(d, 7)
+    else {
+      const [y, m] = d.split('-').map(Number)
+      d = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10)
+    }
+  }
+  return out
+}
+function rTally(buckets: string[], group: RGroup, items: { at: number; n?: number }[]) {
+  const out = new Map(buckets.map((b) => [b, 0]))
+  for (const i of items) {
+    const k = rBucket(dayKey(i.at), group)
+    if (out.has(k)) out.set(k, out.get(k)! + (i.n ?? 1))
+  }
+  return out
+}
+const periodCol = (group: RGroup) => rcol('period', group === 'month' ? 'Month' : group === 'week' ? 'Week of' : 'Day', 'date')
+/** One spreadsheet cell; text a spreadsheet would run as a formula gets a leading apostrophe. */
+export const rCsvCell = (v: RCell) => {
+  if (v === null || v === undefined) return ''
+  if (typeof v === 'number') return String(v)
+  const t = v !== '' && '=+-@\t\r'.includes(v[0]) ? "'" + v : v
+  return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t
+}
+const STATE_NAMES: Record<string, string> = { AVAILABLE: 'On the shelf', ON_LOAN: 'On loan', ON_HOLD_SHELF: 'On the hold shelf', DAMAGED: 'Damaged', LOST: 'Lost', WITHDRAWN: 'Withdrawn' }
+const REASON_NAMES: Record<string, string> = { OVERDUE: 'Late fees', LOST: 'Lost items', DAMAGE: 'Damage', OTHER: 'Other charges' }
+const METHOD_NAMES: Record<string, string> = { CASH: 'Cash', CARD: 'Card', TRANSFER: 'Bank or UPI transfer', OTHER: 'Other' }
+const LATE_BANDS: [string, number, number][] = [['1 to 3 days', 1, 3], ['4 to 7 days', 4, 7], ['8 to 14 days', 8, 14], ['15 to 30 days', 15, 30], ['More than 30 days', 31, Infinity]]
+
+function buildReport(kind: string, q: Q) {
+  if (!['circulation', 'inventory', 'members', 'financial'].includes(kind)) throw new HttpError(404, 'There is no such report.')
+  const s = db()
+  const now = Date.now()
+  const today = dayKey(now)
+  let to = readDate(q.get('to'), 'end') ?? today
+  if (to > today) to = today
+  const from = readDate(q.get('from'), 'start') ?? addDate(to, -29)
+  if (from > to) throw badRequest('The start date must be on or before the end date.')
+  const span = (Date.parse(to) - Date.parse(from)) / DAY + 1
+  if (span > 366) throw badRequest('Pick a range of up to one year.')
+  const g = q.get('group') || (span <= 31 ? 'day' : span <= 120 ? 'week' : 'month')
+  if (!['day', 'week', 'month'].includes(g)) throw badRequest('Group by day, week or month.')
+  const group = g as RGroup
+  const start = zoneStart(from)
+  const end = zoneStart(addDate(to, 1))
+  const inRange = (t: number | null | undefined) => t != null && t >= start && t < end
+  const buckets = rBuckets(from, to, group)
+  const bookOfCopy = (copyId: number) => bookById(copyById(copyId)!.bookId)!
+  let title = ''
+  let figures: ReturnType<typeof rfig>[] = []
+  let tables: RTable[] = []
+
+  if (kind === 'circulation') {
+    const outs = s.loans.filter((l) => inRange(l.checkedOutAt))
+    const backs = s.loans.filter((l) => l.status === 'RETURNED' && inRange(l.returnedAt))
+    const renews = s.loans.flatMap((l) => (l.renewalLog ?? []).filter((r) => inRange(r.at)).map((r) => ({ at: r.at })))
+    const overdue = s.loans.filter((l) => l.status === 'ACTIVE' && l.dueAt < now).sort((a, b) => a.dueAt - b.dueAt || a.id - b.id)
+    const o = rTally(buckets, group, outs.map((l) => ({ at: l.checkedOutAt })))
+    const b = rTally(buckets, group, backs.map((l) => ({ at: l.returnedAt! })))
+    const r = rTally(buckets, group, renews)
+    const top = new Map<number, number>()
+    for (const l of outs) top.set(bookOfCopy(l.copyId).id, (top.get(bookOfCopy(l.copyId).id) ?? 0) + 1)
+    title = 'Circulation'
+    figures = [
+      rfig('Checkouts', outs.length),
+      rfig('Returns', backs.length, 'number', `${backs.filter((l) => l.returnedAt! > l.dueAt).length} came back late`),
+      rfig('Renewals', renews.length),
+      rfig('Overdue now', overdue.length, 'number', 'Books out past their due date today'),
+      rfig('Marked lost', s.loans.filter((l) => l.status === 'LOST' && inRange(l.returnedAt)).length),
+      rfig('Borrowers', new Set(outs.map((l) => l.memberId)).size, 'number', 'Members who took out at least one book'),
+    ]
+    tables = [
+      { key: 'activity', title: `Circulation by ${group}`, note: null, columns: [periodCol(group), rcol('checkouts', 'Checkouts', 'number'), rcol('returns', 'Returns', 'number'), rcol('renewals', 'Renewals', 'number')], rows: buckets.map((k) => ({ period: k, checkouts: o.get(k)!, returns: b.get(k)!, renewals: r.get(k)! })) },
+      { key: 'mostBorrowed', title: 'Most borrowed books', note: 'The 20 titles taken out most in this period.', columns: [rcol('title', 'Book'), rcol('authors', 'Author'), rcol('checkouts', 'Checkouts', 'number')], rows: [...top].map(([id, n]) => ({ b: bookById(id)!, n })).sort((x, y) => y.n - x.n || lower(x.b.title).localeCompare(lower(y.b.title))).slice(0, 20).map(({ b: bk, n }) => ({ title: bk.title, authors: bk.authors, checkouts: n })) },
+      { key: 'overdue', title: 'Overdue loans now', note: 'Every book out past its due date, oldest due first. Not limited to the period.', columns: [rcol('title', 'Book'), rcol('barcode', 'Copy'), rcol('card', 'Library card'), rcol('member', 'Member'), rcol('dueAt', 'Due', 'date'), rcol('daysLate', 'Days late', 'number')], rows: overdue.slice(0, 500).map((l) => { const u = userById(l.memberId)!; return { title: bookOfCopy(l.copyId).title, barcode: copyById(l.copyId)!.barcode, card: u.cardNumber, member: u.fullName, dueAt: iso(l.dueAt), daysLate: Math.max(1, Math.ceil((now - l.dueAt) / DAY)) } }) },
+    ]
+  } else if (kind === 'inventory') {
+    const count = new Map<string, number>()
+    for (const c of s.copies) count.set(c.status, (count.get(c.status) ?? 0) + 1)
+    const total = s.copies.length
+    const inStock = total - (count.get('LOST') ?? 0) - (count.get('WITHDRAWN') ?? 0)
+    const cond = new Map<string, number>()
+    for (const c of s.copies) if (c.status !== 'LOST' && c.status !== 'WITHDRAWN') cond.set(c.condition ?? 'GOOD', (cond.get(c.condition ?? 'GOOD') ?? 0) + 1)
+    const added = s.copies.filter((c) => inRange(c.acquiredAt))
+    const newTitles = s.books.filter((b) => inRange(b.createdAt))
+    const a = rTally(buckets, group, added.map((c) => ({ at: c.acquiredAt })))
+    const t = rTally(buckets, group, newTitles.map((b) => ({ at: b.createdAt })))
+    const lastOut = new Map<number, number>()
+    const borrowedNow = new Set<number>()
+    for (const l of s.loans) {
+      const id = bookOfCopy(l.copyId).id
+      lastOut.set(id, Math.max(lastOut.get(id) ?? 0, l.checkedOutAt))
+      if (inRange(l.checkedOutAt)) borrowedNow.add(id)
+    }
+    const onHand = new Map<number, number>()
+    for (const c of s.copies) if (c.status !== 'LOST' && c.status !== 'WITHDRAWN') onHand.set(c.bookId, (onHand.get(c.bookId) ?? 0) + 1)
+    const quiet = [...onHand].filter(([id]) => !borrowedNow.has(id)).map(([id, n]) => ({ b: bookById(id)!, n, last: lastOut.get(id) ?? null }))
+      .sort((x, y) => (x.last ?? -Infinity) - (y.last ?? -Infinity) || lower(x.b.title).localeCompare(lower(y.b.title))).slice(0, 50)
+    title = 'Inventory'
+    figures = [
+      rfig('Titles', s.books.length, 'number', `${new Set(s.copies.map((c) => c.bookId)).size} with physical copies`),
+      rfig('Physical copies', inStock, 'number', 'Not counting lost or withdrawn copies'),
+      rfig('On the shelf', count.get('AVAILABLE') ?? 0, 'number', `${rpct(count.get('AVAILABLE') ?? 0, inStock)}% of copies`),
+      rfig('Damaged', count.get('DAMAGED') ?? 0),
+      rfig('Lost', count.get('LOST') ?? 0),
+      rfig('Copies added', added.length, 'number', `${newTitles.length} new titles in this period`),
+    ]
+    tables = [
+      { key: 'availability', title: 'Copies by status', note: 'Every physical copy as it stands now.', columns: [rcol('status', 'Status'), rcol('copies', 'Copies', 'number'), rcol('share', 'Share', 'percent')], rows: Object.keys(STATE_NAMES).map((k) => ({ status: STATE_NAMES[k], copies: count.get(k) ?? 0, share: rpct(count.get(k) ?? 0, total) })) },
+      { key: 'condition', title: 'Copies by condition', note: 'Copies still in the collection, not lost or withdrawn.', columns: [rcol('condition', 'Condition'), rcol('copies', 'Copies', 'number')], rows: ['NEW', 'GOOD', 'FAIR', 'POOR'].map((k) => ({ condition: k[0] + k.slice(1).toLowerCase(), copies: cond.get(k) ?? 0 })) },
+      { key: 'growth', title: `Collection growth by ${group}`, note: null, columns: [periodCol(group), rcol('copies', 'Copies added', 'number'), rcol('titles', 'Titles added', 'number')], rows: buckets.map((k) => ({ period: k, copies: a.get(k)!, titles: t.get(k)! })) },
+      { key: 'lowCirculation', title: 'Not borrowed in this period', note: 'Up to 50 titles with copies on hand that nobody took out, longest unborrowed first.', columns: [rcol('title', 'Book'), rcol('authors', 'Author'), rcol('copies', 'Copies', 'number'), rcol('lastBorrowed', 'Last borrowed', 'date')], rows: quiet.map((x) => ({ title: x.b.title, authors: x.b.authors, copies: x.n, lastBorrowed: x.last ? iso(x.last) : null })) },
+    ]
+  } else if (kind === 'members') {
+    const members = s.users.filter((u) => u.role === 'MEMBER')
+    const active = members.filter((u) => u.status === 'ACTIVE').length
+    const joined = members.filter((u) => inRange(u.createdAt))
+    const outs = s.loans.filter((l) => inRange(l.checkedOutAt))
+    const borrowers = new Set(outs.map((l) => l.memberId)).size
+    const j = rTally(buckets, group, joined.map((u) => ({ at: u.createdAt })))
+    const busy = new Map<number, number>()
+    for (const l of outs) busy.set(l.memberId, (busy.get(l.memberId) ?? 0) + 1)
+    const bands = LATE_BANDS.map(([band]) => ({ band, returns: 0 }))
+    for (const l of s.loans) {
+      if (l.status !== 'RETURNED' || !inRange(l.returnedAt) || l.returnedAt! <= l.dueAt) continue
+      const days = Math.max(1, Math.ceil((l.returnedAt! - l.dueAt) / DAY))
+      bands[LATE_BANDS.findIndex(([, lo, hi]) => days >= lo && days <= hi)].returns++
+    }
+    title = 'Members'
+    figures = [
+      rfig('Members', members.length, 'number', `${active} active, ${members.length - active} suspended`),
+      rfig('New members', joined.length, 'number', 'Joined in this period'),
+      rfig('Borrowed in this period', borrowers, 'number', `${rpct(borrowers, members.length)}% of members`),
+      rfig('With overdue books now', new Set(s.loans.filter((l) => l.status === 'ACTIVE' && l.dueAt < now).map((l) => l.memberId)).size),
+    ]
+    tables = [
+      { key: 'registrations', title: `New members by ${group}`, note: null, columns: [periodCol(group), rcol('joined', 'Joined', 'number')], rows: buckets.map((k) => ({ period: k, joined: j.get(k)! })) },
+      { key: 'status', title: 'Membership status', note: 'Every member account as it stands now.', columns: [rcol('status', 'Status'), rcol('members', 'Members', 'number'), rcol('share', 'Share', 'percent')], rows: [{ status: 'Active', members: active, share: rpct(active, members.length) }, { status: 'Suspended', members: members.length - active, share: rpct(members.length - active, members.length) }] },
+      { key: 'mostActive', title: 'Most active borrowers', note: 'The 20 members who took out most books in this period, by library card only.', columns: [rcol('card', 'Library card'), rcol('checkouts', 'Checkouts', 'number')], rows: [...busy].map(([id, n]) => ({ card: userById(id)!.cardNumber, checkouts: n })).sort((x, y) => y.checkouts - x.checkouts || x.card.localeCompare(y.card)).slice(0, 20) },
+      { key: 'lateReturns', title: 'Late returns by how late', note: 'Books returned late in this period, grouped by days past the due date. No one is named.', columns: [rcol('band', 'Days late'), rcol('returns', 'Returns', 'number')], rows: bands },
+    ]
+  } else {
+    const charges = s.fines.filter((f) => inRange(f.createdAt))
+    const pays = s.payments.filter((p) => inRange(p.paidAt)).sort((a, b) => b.paidAt - a.paidAt || b.id - a.id)
+    const legacy = s.fines.filter((f) => f.status === 'PAID' && !(f.paidAmount ?? 0) && inRange(f.resolvedAt))
+    const waived = s.fines.filter((f) => f.status === 'WAIVED' && inRange(f.resolvedAt))
+    const cents = (n: number) => Math.round(n * 100)
+    const c = rTally(buckets, group, charges.map((f) => ({ at: f.createdAt, n: cents(f.amount) })))
+    const pd = rTally(buckets, group, [...pays.map((p) => ({ at: p.paidAt, n: cents(p.amount) })), ...legacy.map((f) => ({ at: f.resolvedAt!, n: cents(f.amount) }))])
+    const w = rTally(buckets, group, waived.map((f) => ({ at: f.resolvedAt!, n: cents(f.amount - (f.paidAmount ?? 0)) })))
+    const sum = (m: Map<string, number>) => [...m.values()].reduce((a, n) => a + n, 0) / 100
+    const owed = s.fines.filter((f) => f.status === 'UNPAID')
+    const methods = new Map<string, { n: number; c: number }>()
+    for (const p of pays) methods.set(p.method, { n: (methods.get(p.method)?.n ?? 0) + 1, c: (methods.get(p.method)?.c ?? 0) + cents(p.amount) })
+    const paidCount = pays.length + legacy.length
+    title = 'Fines and payments'
+    figures = [
+      rfig('Charged', sum(c), 'money', `${charges.length} ${charges.length === 1 ? 'charge' : 'charges'}`),
+      rfig('Collected', sum(pd), 'money', `${paidCount} ${paidCount === 1 ? 'payment' : 'payments'}`),
+      rfig('Waived', sum(w), 'money', `${waived.length} ${waived.length === 1 ? 'fine' : 'fines'}`),
+      rfig('Owed now', money(owed.reduce((a, f) => a + fineBalance(f), 0)), 'money', 'Not limited to the period'),
+    ]
+    tables = [
+      { key: 'collection', title: `Charged, collected and waived by ${group}`, note: null, columns: [periodCol(group), rcol('charged', 'Charged', 'money'), rcol('collected', 'Collected', 'money'), rcol('waived', 'Waived', 'money')], rows: buckets.map((k) => ({ period: k, charged: c.get(k)! / 100, collected: pd.get(k)! / 100, waived: w.get(k)! / 100 })) },
+      { key: 'outstanding', title: 'Owed now by reason', note: 'What members still owe today, whatever the period.', columns: [rcol('reason', 'Reason'), rcol('fines', 'Fines', 'number'), rcol('owed', 'Owed', 'money')], rows: Object.keys(REASON_NAMES).map((k) => { const rows = owed.filter((f) => f.reason === k); return { reason: REASON_NAMES[k], fines: rows.length, owed: money(rows.reduce((a, f) => a + fineBalance(f), 0)) } }) },
+      { key: 'methods', title: 'Payments by method', note: null, columns: [rcol('method', 'Paid by'), rcol('payments', 'Payments', 'number'), rcol('amount', 'Amount', 'money')], rows: Object.keys(METHOD_NAMES).map((k) => ({ method: METHOD_NAMES[k], payments: methods.get(k)?.n ?? 0, amount: (methods.get(k)?.c ?? 0) / 100 })) },
+      { key: 'payments', title: 'Payment history', note: 'Every payment taken in this period, newest first, by library card.', columns: [rcol('receipt', 'Receipt'), rcol('paidAt', 'Paid', 'datetime'), rcol('card', 'Library card'), rcol('amount', 'Amount', 'money'), rcol('method', 'Paid by'), rcol('receivedBy', 'Taken by')], rows: pays.map((p) => ({ receipt: `RCPT-${String(p.id).padStart(6, '0')}`, paidAt: iso(p.paidAt), card: userById(p.memberId)!.cardNumber, amount: p.amount, method: METHOD_NAMES[p.method] ?? p.method, receivedBy: p.receivedBy ? (userById(p.receivedBy)?.fullName ?? 'Library staff') : 'Library staff' })) },
+    ]
+  }
+  return { kind, title, from, to, group, currency: s.settings.currency, generatedAt: new Date(now).toISOString(), figures, tables }
+}
+on('GET', '/reports/:s', (ctx, _id, kind) => {
+  requireStaff(ctx)
+  const report = buildReport(kind, ctx.q)
+  const format = ctx.q.get('format')
+  if (!format || format === 'json') return report
+  if (format !== 'csv') throw badRequest('Ask for json or csv.')
+  const key = ctx.q.get('table') ?? report.tables[0].key
+  const table = report.tables.find((t) => t.key === key)
+  if (!table) throw badRequest(`Pick one of the report's tables: ${report.tables.map((t) => t.key).join(', ')}.`)
+  const lines = [table.columns.map((c) => rCsvCell(c.label)).join(','), ...table.rows.map((r) => table.columns.map((c) => rCsvCell(r[c.key] ?? null)).join(','))]
+  return new Response('\ufeff' + lines.join('\r\n') + '\r\n', {
+    status: 200,
+    headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${kind}-${table.key}-${report.from}-to-${report.to}.csv"` },
+  })
+})
+
 on('GET', '/settings', () => db().settings)
 on('PUT', '/settings', (ctx) => {
   const v = requireAdmin(ctx)

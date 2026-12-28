@@ -145,6 +145,15 @@ describe('answers match what the website expects', () => {
     shaped('FineDetail', fineDetail)
     fineDetail.payments.forEach((p: unknown) => shaped('FinePayment', p))
     shaped('FineSummary', ok(await lib.get('/fines/summary', lib.admin)))
+    for (const kind of ['circulation', 'inventory', 'members', 'financial']) {
+      const report = ok(await lib.get(`/reports/${kind}`, lib.admin))
+      shaped('Report', report)
+      report.figures.forEach((f: unknown) => shaped('ReportFigure', f))
+      report.tables.forEach((t: { columns: unknown[] }) => {
+        shaped('ReportTable', t)
+        t.columns.forEach((c: unknown) => shaped('ReportColumn', c))
+      })
+    }
     pageOf('FinePayment', ok(await lib.get('/payments', lib.admin)))
     shaped('FinePayment', ok(await lib.get(`/payments/${part.payment.id}`, member)))
     ok(await lib.get('/me/payments', member)).forEach((p: unknown) => shaped('FinePayment', p))

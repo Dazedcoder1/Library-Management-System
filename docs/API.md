@@ -199,6 +199,20 @@ Unpaid totals everywhere (a member's fines, borrowing blocks, the dashboard) cou
 
 Every charge, payment and waiver goes into the activity log with the staff member's name.
 
+## Reports
+
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| GET | `/reports/{kind}` | staff | `kind` = `circulation` \| `inventory` \| `members` \| `financial`; `from`, `to` (yyyy-mm-dd in the library's time zone, both included; default the last 30 days, up to a year); `group` = `day` \| `week` \| `month` (default: days up to a month, weeks up to about four months, months beyond) → `Report`. Add `format=csv&table={key}` for one table as a CSV file (default the first table) |
+
+`Report`: `{ kind, title, from, to, group, currency, generatedAt, figures: ReportFigure[], tables: ReportTable[] }`.
+`ReportFigure`: `{ label, value, kind: "number"|"money", hint }`. `ReportTable`: `{ key, title, note, columns: ReportColumn[], rows }`, where each row maps a column's `key` to a value.
+`ReportColumn`: `{ key, label, kind: "text"|"number"|"money"|"date"|"datetime"|"percent" }`. A `date` is either a day (yyyy-mm-dd, the start of a day, week or month) or a timestamp.
+
+Weeks start on Monday. Member reports name members only by library card. In CSV files, text that a spreadsheet would run as a formula (starting with `=`, `+`, `-`, `@`, a tab or a carriage return) gets a leading apostrophe.
+
+Tables by report: circulation `activity`, `mostBorrowed` (top 20), `overdue` (now, up to 500); inventory `availability`, `condition`, `growth`, `lowCirculation` (up to 50); members `registrations`, `status`, `mostActive` (top 20, by card), `lateReturns` (by days late); financial `collection`, `outstanding`, `methods`, `payments`.
+
 ## My account (signed-in user)
 
 | Method | Path | Notes |

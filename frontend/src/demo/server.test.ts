@@ -1,4 +1,4 @@
-import { demoFetch, reloadDemo, resetDemo } from './server'
+import { demoFetch, rCsvCell, reloadDemo, resetDemo } from './server'
 import seed from './seed.json'
 import freeBooks from './free-books.json'
 
@@ -294,6 +294,32 @@ describe('demo server', () => {
     const own = (await call('POST', '/fines', admin, { memberId: me.id, amount: 2, reason: 'OTHER' })).body
     expect((await call('POST', `/fines/${own.id}/waive`, librarian, {})).status).toBe(403)
     expect((await call('POST', `/fines/${own.id}/waive`, admin, { note: 'ok' })).body.status).toBe('WAIVED')
+  })
+
+  it('builds the four reports the way the server does, and exports a table as CSV with formulas made plain', async () => {
+    const admin = await login('admin@library.local', 'admin123')
+    const member = await login('member@library.local', 'member123')
+    for (const kind of ['circulation', 'inventory', 'members', 'financial']) {
+      const r = (await call('GET', `/reports/${kind}`, admin)).body
+      expect(r.kind).toBe(kind)
+      expect(r.figures.length).toBeGreaterThan(0)
+      expect(r.tables.length).toBeGreaterThan(0)
+      for (const t of r.tables) for (const row of t.rows) for (const c of t.columns) expect(c.key in row).toBe(true)
+    }
+    const circ = (await call('GET', '/reports/circulation?group=week', admin)).body
+    const checkouts = circ.figures.find((f: { label: string }) => f.label === 'Checkouts').value
+    expect(circ.tables[0].rows.reduce((a: number, r: { checkouts: number }) => a + r.checkouts, 0)).toBe(checkouts)
+    expect(JSON.stringify((await call('GET', '/reports/members', admin)).body)).not.toContain('Riya')
+
+    const csv = await demoFetch('/api/reports/inventory?format=csv&table=availability', { headers: { Authorization: `Bearer ${admin}` } })
+    expect(csv.status).toBe(200)
+    expect((await csv.text()).split('\r\n')[0]).toBe('Status,Copies,Share')
+    expect(rCsvCell('=HYPERLINK("x")')).toBe(`"'=HYPERLINK(""x"")"`)
+    expect(rCsvCell('@SUM(A1)')).toBe("'@SUM(A1)")
+    expect(rCsvCell(-2)).toBe('-2')
+    expect((await call('GET', '/reports/inventory', member)).status).toBe(403)
+    expect((await call('GET', '/reports/payroll', admin)).status).toBe(404)
+    expect((await call('GET', '/reports/inventory?from=2026-13-01', admin)).status).toBe(400)
   })
 
   it('looks up an ISBN from the browser and points out a book already saved under it', async () => {
