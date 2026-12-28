@@ -695,3 +695,41 @@ export interface HoldSummary {
   averageWaitDays: number | null
   waitSample: number
 }
+
+export type ReportKind = 'circulation' | 'inventory' | 'members' | 'financial'
+export type ReportGroup = 'day' | 'week' | 'month'
+export type ReportCell = string | number | null
+
+export interface ReportColumn {
+  key: string
+  label: string
+  kind: 'text' | 'number' | 'money' | 'date' | 'datetime' | 'percent'
+}
+
+export interface ReportTable {
+  key: string
+  title: string
+  note: string | null
+  columns: ReportColumn[]
+  rows: Record<string, ReportCell>[]
+}
+
+export interface ReportFigure {
+  label: string
+  value: number
+  kind: 'number' | 'money'
+  hint: string | null
+}
+
+/** One operational report over a date range (yyyy-mm-dd, both included, in the library's time zone). */
+export interface Report {
+  kind: ReportKind
+  title: string
+  from: string
+  to: string
+  group: ReportGroup
+  currency: string
+  generatedAt: string
+  figures: ReportFigure[]
+  tables: ReportTable[]
+}

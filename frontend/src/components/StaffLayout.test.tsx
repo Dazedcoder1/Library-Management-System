@@ -55,16 +55,15 @@ describe('staff navigation model', () => {
   const librarian = { isAdmin: false, librarianOn: false }
   const admin = { isAdmin: true, librarianOn: true }
 
-  it('lists the workspace sections in the plan order and leaves out pages that are not built', () => {
+  it('lists the workspace sections in the plan order', () => {
     const workspace = visibleStaffNav(librarian)[0]
     expect(workspace.items.map((i) => i.label)).toEqual([
-      'Overview', 'Circulation desk', 'Book inventory', 'Manage copies', 'Members', 'Reservations', 'Fines and payments', 'Notifications',
+      'Overview', 'Circulation desk', 'Book inventory', 'Manage copies', 'Members', 'Reservations', 'Fines and payments', 'Reports', 'Notifications',
     ])
     const all = visibleStaffNav(admin).flatMap((g) => g.items.map((i) => i.label))
     expect(all).toContain('Settings')
     expect(all).toContain('Admin portal')
     expect(all).toContain('Ask a librarian')
-    expect(all).not.toContain('Reports')
   })
 
   it('hides admin pages and the switched-off AI librarian from librarians', () => {

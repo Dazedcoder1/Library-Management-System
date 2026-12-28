@@ -26,6 +26,9 @@ import type {
   FineSummary,
   PaymentMethod,
   PaymentResult,
+  Report,
+  ReportGroup,
+  ReportKind,
   Hold,
   ImportResult,
   CheckoutPreview,
@@ -351,4 +354,11 @@ export const settingsApi = {
 /** Book details for an ISBN, looked up by the server so provider keys and limits stay there. Nothing is saved. */
 export const isbnApi = {
   lookup: (isbn: string) => http.get<IsbnLookup>(`/isbn/${encodeURIComponent(isbn.replace(/[\s-]/g, ''))}`),
+}
+
+export const reportsApi = {
+  get: (kind: ReportKind, query: { from?: string; to?: string; group?: ReportGroup }) => http.get<Report>(`/reports/${kind}`, query),
+  /** One table of a report as a CSV file, with the same dates and grouping. */
+  exportCsv: (kind: ReportKind, query: { from?: string; to?: string; group?: ReportGroup; table: string }) =>
+    request<Response>(`/reports/${kind}`, { raw: true, query: { ...query, format: 'csv' } }),
 }

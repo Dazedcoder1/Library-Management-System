@@ -17,6 +17,7 @@ const CirculationPage = lazy(() => import('./pages/CirculationPage'))
 const HoldsPage = lazy(() => import('./pages/HoldsPage'))
 const CopiesPage = lazy(() => import('./pages/CopiesPage'))
 const FinesPage = lazy(() => import('./pages/FinesPage'))
+const ReportsPage = lazy(() => import('./pages/ReportsPage'))
 const MembersPage = lazy(() => import('./pages/MembersPage'))
 const MemberDetailPage = lazy(() => import('./pages/MemberDetailPage'))
 const AccountPage = lazy(() => import('./pages/AccountPage'))
@@ -78,6 +79,7 @@ export function App() {
           <Route path="holds" element={<RequireStaff><HoldsPage /></RequireStaff>} />
           <Route path="copies" element={<RequireStaff><CopiesPage /></RequireStaff>} />
           <Route path="fines" element={<RequireStaff><FinesPage /></RequireStaff>} />
+          <Route path="reports" element={<RequireStaff><ReportsPage /></RequireStaff>} />
           <Route path="members" element={<RequireStaff><MembersPage /></RequireStaff>} />
           <Route path="members/:id" element={<RequireStaff><MemberDetailPage /></RequireStaff>} />
           <Route path="account" element={<RequireAuth><AccountPage /></RequireAuth>} />
