@@ -296,6 +296,39 @@ describe('demo server', () => {
     expect((await call('POST', `/fines/${own.id}/waive`, admin, { note: 'ok' })).body.status).toBe('WAIVED')
   })
 
+  it('alerts staff about damage, holds and announcements once each, and keeps members out of staff alerts', async () => {
+    const admin = await login('admin@library.local', 'admin123')
+    const priya = await login('librarian@library.local', 'librarian123')
+    const member = await login('member@library.local', 'member123')
+    const history = async (token: string, q = '') => (await call('GET', `/notifications/history?size=100${q}`, token)).body.content as { type: string; title: string; message: string }[]
+
+    const copy = (await call('GET', '/copies?q=BC1552501', admin)).body.content[0]
+    expect((await call('PATCH', `/copies/${copy.id}`, priya, { status: 'DAMAGED' })).status).toBe(200)
+    const damaged = await history(admin, '&category=STAFF_DAMAGED')
+    expect(damaged).toHaveLength(1)
+    expect(damaged[0].message).toContain('BC1552501')
+    expect(await history(priya, '&category=STAFF_DAMAGED')).toHaveLength(0)
+
+    expect((await call('POST', '/holds', priya, { bookId: 2, memberId: 4 })).status).toBe(201)
+    const req = await history(admin, '&category=STAFF_HOLD_REQUEST')
+    expect(req).toHaveLength(1)
+    expect(req[0].message).toContain('LIB-621825')
+    expect(req[0].message).not.toContain('Aarav')
+    expect(await history(priya, '&category=STAFF_HOLD_REQUEST')).toHaveLength(0)
+    expect((await history(member)).some((n) => n.type.startsWith('STAFF_'))).toBe(false)
+
+    const counts = (await call('GET', '/notifications/counts', admin)).body
+    expect(counts.byType.STAFF_HOLD_REQUEST).toBe(1)
+    expect((await call('POST', '/notifications/read-all?category=STAFF_HOLD_REQUEST', admin)).status).toBe(204)
+    expect((await call('GET', '/notifications/counts', admin)).body.byType.STAFF_HOLD_REQUEST).toBeUndefined()
+    expect((await call('GET', '/notifications/history?category=NOPE', priya)).status).toBe(400)
+
+    expect((await call('POST', '/staff/announcements', priya, { title: 'Hi', message: 'Hello' })).status).toBe(403)
+    expect((await call('POST', '/staff/announcements', admin, { title: '', message: '' })).status).toBe(400)
+    expect((await call('POST', '/staff/announcements', admin, { title: 'Stocktake', message: 'Friday at 4' })).body.sent).toBe(2)
+    expect((await history(priya, '&category=STAFF_ANNOUNCE'))[0].title).toBe('Stocktake')
+  })
+
   it('builds the four reports the way the server does, and exports a table as CSV with formulas made plain', async () => {
     const admin = await login('admin@library.local', 'admin123')
     const member = await login('member@library.local', 'member123')

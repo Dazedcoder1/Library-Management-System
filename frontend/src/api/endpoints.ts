@@ -1,5 +1,7 @@
 import { http, request, type Query } from './client'
 import type {
+  NotificationCategory,
+  NotificationCounts,
   HoldSummary,
   IsbnLookup,
   MemberEligibility,
@@ -277,7 +279,12 @@ export const notificationsApi = {
   list: () => http.get<AppNotification[]>('/notifications'),
   unreadCount: () => http.get<{ count: number }>('/notifications/unread-count'),
   markRead: (id: number) => http.post<void>(`/notifications/${id}/read`),
-  markAllRead: () => http.post<void>('/notifications/read-all'),
+  markAllRead: (category?: NotificationCategory) =>
+    http.post<void>(category ? `/notifications/read-all?category=${encodeURIComponent(category)}` : '/notifications/read-all'),
+  history: (query: { category?: NotificationCategory; unread?: boolean; page?: number; size?: number }) =>
+    http.get<Page<AppNotification>>('/notifications/history', { ...query, unread: query.unread ? 'true' : undefined }),
+  counts: () => http.get<NotificationCounts>('/notifications/counts'),
+  announce: (body: { title: string; message: string }) => http.post<{ sent: number }>('/staff/announcements', body),
 }
 
 export const dashboardApi = {

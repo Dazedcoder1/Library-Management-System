@@ -162,6 +162,8 @@ describe('answers match what the website expects', () => {
     const notes = ok(await lib.get('/notifications', second.token))
     notes.forEach((n: unknown) => shaped('AppNotification', n))
     ok(await lib.post(`/notifications/${notes[0].id}/read`, second.token), 204)
+    pageOf('AppNotification', ok(await lib.get('/notifications/history', second.token)))
+    shaped('NotificationCounts', ok(await lib.get('/notifications/counts', lib.admin)))
 
     const dash = ok(await lib.get('/dashboard', lib.admin))
     shaped('Dashboard', dash)

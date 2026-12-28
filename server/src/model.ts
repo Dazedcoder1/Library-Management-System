@@ -93,6 +93,28 @@ export async function notify(db: Db, userId: number, type: string, title: string
   )
 }
 
+/** What staff are alerted about. Members never get these. */
+export const STAFF_ALERTS = [
+  'STAFF_OVERDUE', 'STAFF_HOLD_REQUEST', 'STAFF_AWAITING', 'STAFF_EXPIRING', 'STAFF_INVENTORY',
+  'STAFF_DAMAGED', 'STAFF_LOST', 'STAFF_PAYMENT', 'STAFF_ANNOUNCE',
+] as const
+export type StaffAlert = (typeof STAFF_ALERTS)[number]
+
+/**
+ * Sends one alert to every active librarian and admin, except `except` (usually whoever did the thing). The key makes
+ * it safe to send again: anyone who already has an alert with that key is skipped.
+ */
+export async function alertStaff(db: Db, type: StaffAlert, title: string, message: string, link: string | null,
+  key: string, now: Date, except: number | null = null) {
+  await db.query(
+    `insert into notifications (user_id, type, title, message, link, created_at, dedupe_key)
+     select id, $1, $2, $3, $4, $5, $6 from users
+     where role in ('LIBRARIAN', 'ADMIN') and status = 'ACTIVE' and ($7::bigint is null or id <> $7)
+     on conflict (user_id, dedupe_key) where dedupe_key is not null do nothing`,
+    [type, truncate(title, 160), truncate(message, 500), link, now, truncate(key, 160), except],
+  )
+}
+
 // ---- fines ----
 
 const MINUTE = 60_000
@@ -469,6 +491,10 @@ export async function makeReady(db: Db, holdId: number, bookId: number, memberId
     [holdId, copyId, now, plusDays(now, s.holdPickupDays)])
   await notify(db, memberId, 'HOLD_READY', `Ready to collect: ${book?.title ?? ''}`,
     `Your hold is waiting at the desk for ${s.holdPickupDays} days.`, `/books/${bookId}`, now)
+  const card = await one<{ card_number: string }>(db, 'select card_number from users where id = $1', [memberId])
+  const copy = await one<{ barcode: string }>(db, 'select barcode from copies where id = $1', [copyId])
+  await alertStaff(db, 'STAFF_AWAITING', `Awaiting collection: ${book?.title ?? ''}`,
+    `Copy ${copy?.barcode ?? ''} is on the hold shelf for card ${card?.card_number ?? ''}.`, '/holds?status=READY', `ready:${holdId}:${now.getTime()}`, now)
 }
 
 /**

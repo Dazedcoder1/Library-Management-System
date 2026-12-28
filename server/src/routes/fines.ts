@@ -5,7 +5,7 @@ import { count, one } from '../db'
 import { ApiException, badRequest, conflict, forbidden, notFound } from '../errors'
 import type { AppEnv } from '../http'
 import { deps, readJson, signedIn, staff } from '../http'
-import { FINE_SELECT, fineBalance, fineById, fineDto, fromCents, loadSettings, money, notify, page, record, toCents } from '../model'
+import { FINE_SELECT, alertStaff, fineBalance, fineById, fineDto, fromCents, loadSettings, money, notify, page, record, toCents } from '../model'
 import { localDate, startOfDay, addDays } from '../time'
 import { Check, blankToNull, clamp, idParam, intParam } from '../validate'
 import { newFine } from './circulation'
@@ -199,7 +199,7 @@ export function fineRoutes(app: Hono<AppEnv>) {
     v.done()
 
     return c.json(await db.tx(async (tx) => {
-      const f = await one(tx, 'select f.*, u.full_name from fines f join users u on u.id = f.member_id where f.id = $1 for update of f', [id])
+      const f = await one(tx, 'select f.*, u.full_name, u.card_number from fines f join users u on u.id = f.member_id where f.id = $1 for update of f', [id])
       if (!f) throw notFound('Fine')
       if (key !== null) {
         const earlier = await one(tx, 'select id, fine_id from fine_payments where request_key = $1', [key])
@@ -233,6 +233,10 @@ export function fineRoutes(app: Hono<AppEnv>) {
         ? `took a payment of ${money(paying)} ${s.currency} from ${f.full_name}`
         : `took a part payment of ${money(paying)} ${s.currency} from ${f.full_name}, ${money(left)} ${s.currency} still owed`
       await record(tx, actor, 'FINE_PAID', detail, at, { type: 'MEMBER', id: f.member_id })
+      const receipt = `RCPT-${String(paid!.id).padStart(6, '0')}`
+      await alertStaff(tx, 'STAFF_PAYMENT', `Payment taken: ${money(paying)} ${s.currency}`,
+        `Receipt ${receipt} for card ${f.card_number}${left === 0 ? '. The fine is paid.' : `. ${money(left)} ${s.currency} is still owed.`}`,
+        `/members/${f.member_id}`, `payment:${paid!.id}`, at, actor.id)
       return { fine: await fineById(tx, id), payment: await paymentById(tx, Number(paid!.id)) }
     }))
   })
@@ -250,7 +254,7 @@ export function fineRoutes(app: Hono<AppEnv>) {
       v.done()
     }
     return c.json(await db.tx(async (tx) => {
-      const f = await one(tx, 'select f.*, u.full_name from fines f join users u on u.id = f.member_id where f.id = $1 for update of f', [id])
+      const f = await one(tx, 'select f.*, u.full_name, u.card_number from fines f join users u on u.id = f.member_id where f.id = $1 for update of f', [id])
       if (!f) throw notFound('Fine')
       if (f.status !== 'UNPAID') throw conflict('This fine is already settled.')
       if (Number(f.member_id) === actor.id) throw forbidden('Another staff member has to waive a fine on your own account.')
@@ -260,6 +264,8 @@ export function fineRoutes(app: Hono<AppEnv>) {
       await tx.query("update fines set status = 'WAIVED', resolved_at = $2, resolved_by = $3, note = coalesce($4, note) where id = $1",
         [id, at, actor.id, note?.trim() ?? null])
       const part = toCents(f.paid_amount) > 0 ? ` (the rest of ${money(toCents(f.amount))} ${s.currency})` : ''
+      await alertStaff(tx, 'STAFF_PAYMENT', `Fine waived: ${money(left)} ${s.currency}`,
+        `${actor.full_name} waived a fine for card ${f.card_number}${note ? `: ${note}` : '.'}`, `/members/${f.member_id}`, `waived:${id}`, at, actor.id)
       await record(tx, actor, 'FINE_WAIVED', `waived ${money(left)} ${s.currency}${part} for ${f.full_name}${note ? `: ${note}` : ''}`, at,
         { type: 'MEMBER', id: f.member_id })
       return fineById(tx, id)

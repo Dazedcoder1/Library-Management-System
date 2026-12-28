@@ -383,6 +383,18 @@ create index idx_fine_payments_member on fine_payments (member_id);
 create index idx_fine_payments_paid_at on fine_payments (paid_at);
 `,
   },
+  {
+    version: 14,
+    name: 'staff alerts',
+    sql: `
+-- Alerts for staff (overdue books, holds, damaged or lost copies, payments, announcements) go in the same notifications
+-- table, one row per staff member. A dedupe key stops the same alert reaching anyone twice. Only adds a column and two
+-- indexes: older notifications have no key and are unaffected. Rolling back means dropping the indexes and the column.
+alter table notifications add column dedupe_key varchar(160);
+create unique index uq_notifications_dedupe on notifications (user_id, dedupe_key) where dedupe_key is not null;
+create index idx_notifications_unread on notifications (user_id, is_read, type);
+`,
+  },
 ]
 
 /** Brings the schema up to date. Safe to run from several copies of the server at once. */

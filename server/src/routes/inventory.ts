@@ -3,7 +3,7 @@ import { one, type Row } from '../db'
 import { ApiException, conflict, notFound } from '../errors'
 import type { AppEnv } from '../http'
 import { deps, readJson, staff } from '../http'
-import { loadSettings, page, record, releaseCopy, unreadyHoldOnCopy } from '../model'
+import { alertStaff, loadSettings, page, record, releaseCopy, unreadyHoldOnCopy } from '../model'
 import { Check, blankToNull, clamp, idParam, intParam } from '../validate'
 import { COPY_CONDITIONS, COPY_STATUSES, quote } from './books'
 
@@ -201,12 +201,20 @@ export function inventoryRoutes(app: Hono<AppEnv>) {
         }
       }
       const settings = status === 'AVAILABLE' ? await loadSettings(tx) : null
+      const damaged: string[] = []
       for (const cp of copies) {
         if (status !== null && status !== cp.status) {
           if (cp.status === 'ON_HOLD_SHELF') await unreadyHoldOnCopy(tx, cp.id)
           await tx.query('update copies set status = $2 where id = $1', [cp.id, status])
           if (status === 'AVAILABLE') await releaseCopy(tx, cp.id, settings!, now())
+          if (status === 'DAMAGED') damaged.push(cp.barcode)
         }
+      }
+      if (damaged.length > 0) {
+        const at = now()
+        await alertStaff(tx, 'STAFF_DAMAGED', damaged.length === 1 ? `Copy ${damaged[0]} marked damaged` : `${damaged.length} copies marked damaged`,
+          `${damaged.slice(0, 5).join(', ')}${damaged.length > 5 ? ' and more' : ''} ${damaged.length === 1 ? 'was' : 'were'} taken off the shelf.`,
+          '/copies?status=DAMAGED', `damaged:bulk:${damaged[0]}:${at.getTime()}`, at, actor.id)
       }
       if (shelf !== null || clearShelf) {
         await tx.query('update copies set shelf_location = $2 where id = any($1::bigint[])', [ids, clearShelf ? null : blankToNull(shelf)])

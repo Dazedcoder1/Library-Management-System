@@ -1,5 +1,5 @@
 import type { Deps } from './context'
-import { loadSettings, notify, record, releaseCopy } from './model'
+import { alertStaff, loadSettings, notify, record, releaseCopy } from './model'
 import { resumeTexts } from './texts'
 import { plusDays } from './time'
 
@@ -17,7 +17,8 @@ export async function runJobs(deps: Deps) {
     let sent = 0
     // A ready hold gets one reminder when its pickup time has less than a day left.
     const pickup = await tx.query(
-      `select h.id, h.member_id, h.book_id, h.ready_at, b.title from holds h join books b on b.id = h.book_id
+      `select h.id, h.member_id, h.book_id, h.ready_at, h.expires_at, b.title, u.card_number from holds h join books b on b.id = h.book_id
+       join users u on u.id = h.member_id
        where h.status = 'READY' and h.expires_at between $1 and $2
          and not exists (select 1 from notifications n where n.user_id = h.member_id and n.type = 'HOLD_REMINDER'
                          and n.link = '/books/' || h.book_id and n.created_at >= h.ready_at)
@@ -25,6 +26,9 @@ export async function runJobs(deps: Deps) {
     for (const h of pickup) {
       await notify(tx, h.member_id, 'HOLD_REMINDER', `Last day to collect: ${h.title}`,
         'Your hold is still waiting at the desk. Please collect it within a day, or it goes to the next person.', `/books/${h.book_id}`, at)
+      await alertStaff(tx, 'STAFF_EXPIRING', `Collection ends soon: ${h.title}`,
+        `The hold for card ${h.card_number} ends within a day. If nobody collects it, the copy goes to the next person.`,
+        '/holds?status=READY', `expiring:${h.id}:${new Date(h.ready_at).getTime()}`, at)
       sent++
     }
     return sent
@@ -70,13 +74,35 @@ async function finish(deps: Deps, expired: number, pickupReminders: number) {
       sent++
     }
     const overdue = await tx.query(
-      `select l.id, l.member_id, b.title from loans l join copies c on c.id = l.copy_id join books b on b.id = c.book_id
+      `select l.id, l.member_id, b.title, c.barcode from loans l join copies c on c.id = l.copy_id join books b on b.id = c.book_id
        where l.status = 'ACTIVE' and l.due_at < $1 and not l.overdue_notified for update of l`, [at])
     for (const l of overdue) {
       await notify(tx, l.member_id, 'OVERDUE', `Overdue: ${l.title}`,
         "This book is past its due date. A daily late fee applies until it's returned.", '/account', at)
       await tx.query('update loans set overdue_notified = true where id = $1', [l.id])
       sent++
+    }
+    // Staff get one alert for every book that went overdue since the last run, not one per book.
+    if (overdue.length > 0) {
+      const first = overdue[0]
+      await alertStaff(tx, 'STAFF_OVERDUE',
+        overdue.length === 1 ? `Overdue: ${first.title}` : `${overdue.length} books went overdue`,
+        overdue.length === 1
+          ? `Copy ${first.barcode} is past its due date.`
+          : `${overdue.slice(0, 3).map((l) => l.title).join(', ')}${overdue.length > 3 ? ` and ${overdue.length - 3} more` : ''} are past their due dates.`,
+        '/circulation?tab=OVERDUE', `overdue:${overdue.map((l) => l.id).sort((a, b) => a - b)[0]}`, at)
+    }
+    // A book people are waiting for that has no copy anyone could borrow needs a librarian's attention.
+    const stuck = await tx.query(
+      `select b.id, b.title, (select min(h.id) from holds h where h.book_id = b.id and h.status = 'WAITING') as head,
+              (select count(*) from holds h where h.book_id = b.id and h.status = 'WAITING') as waiting
+       from books b
+       where exists (select 1 from holds h where h.book_id = b.id and h.status = 'WAITING')
+         and not exists (select 1 from copies c where c.book_id = b.id and c.status in ('AVAILABLE', 'ON_LOAN', 'ON_HOLD_SHELF'))`)
+    for (const b of stuck) {
+      await alertStaff(tx, 'STAFF_INVENTORY', `No usable copies: ${b.title}`,
+        `${b.waiting} ${Number(b.waiting) === 1 ? 'person is' : 'people are'} waiting, but every copy is damaged, lost or withdrawn.`,
+        `/books/${b.id}`, `nocopies:${b.id}:${b.head}`, at)
     }
     return sent
   })
