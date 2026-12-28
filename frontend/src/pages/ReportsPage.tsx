@@ -272,7 +272,7 @@ export default function ReportsPage() {
                 </Field>
               </>
             )}
-            <Field label="Rows" className="sm:w-48">
+            <Field label="Rows" className="sm:w-56">
               {(id) => (
                 <Select id={id} value={group} onChange={(e) => update({ group: e.target.value || null })}>
                   {GROUPS.map((g) => (
