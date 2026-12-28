@@ -31,7 +31,7 @@ interface HoldE { id: number; bookId: number; memberId: number; copyId: number |
 interface FineE { id: number; memberId: number; loanId: number | null; amount: number; reason: string; status: 'UNPAID' | 'PAID' | 'WAIVED'; note: string | null; createdAt: number; resolvedAt: number | null; paidAmount?: number; resolvedBy?: number | null }
 interface PaymentE { id: number; fineId: number; memberId: number; amount: number; method: string; reference: string | null; balanceAfter: number; receivedBy: number | null; requestKey: string | null; paidAt: number }
 interface ReviewE { id: number; bookId: number; memberId: number; rating: number; comment: string | null; createdAt: number }
-interface NotificationE { id: number; userId: number; type: string; title: string; message: string; link: string | null; isRead: boolean; createdAt: number }
+interface NotificationE { id: number; userId: number; type: string; title: string; message: string; link: string | null; isRead: boolean; createdAt: number; dedupeKey?: string }
 interface ActivityE { id: number; actorId: number | null; actorName: string; action: string; details: string; createdAt: number; entityType?: 'BOOK' | 'MEMBER' | null; entityId?: number | null }
 interface Settings { libraryName: string; currency: string; loanDays: number; renewalDays: number; maxRenewals: number; maxActiveLoans: number; finePerDay: number; maxFinePerLoan: number; lostItemFee: number; holdPickupDays: number; fineBlockThreshold: number; announcement?: string | null; allowRegistration?: boolean; readerEnabled?: boolean }
 interface ProgressE { id: number; userId: number; bookId: number; position: number; percent: number; startedAt: number; updatedAt: number; finishedAt: number | null }
@@ -327,6 +327,20 @@ function notify(userId: number, type: string, title: string, message: string, li
   s.notifications.push({ id: nextId(s.notifications), userId, type, title, message, link, isRead: false, createdAt: Date.now() })
 }
 
+const STAFF_ALERTS = ['STAFF_OVERDUE', 'STAFF_HOLD_REQUEST', 'STAFF_AWAITING', 'STAFF_EXPIRING', 'STAFF_INVENTORY', 'STAFF_DAMAGED', 'STAFF_LOST', 'STAFF_PAYMENT', 'STAFF_ANNOUNCE']
+
+/** Sends one alert to every active librarian and admin except `except`, once per key, like the server. */
+function alertStaff(type: string, title: string, message: string, link: string | null, key: string, except: number | null = null) {
+  const s = db()
+  let sent = 0
+  for (const u of s.users.filter((u) => isStaff(u) && u.status === 'ACTIVE' && u.id !== except)) {
+    if (s.notifications.some((n) => n.userId === u.id && n.dedupeKey === key)) continue
+    s.notifications.push({ id: nextId(s.notifications), userId: u.id, type, title, message, link, isRead: false, createdAt: Date.now(), dedupeKey: key })
+    sent++
+  }
+  return sent
+}
+
 type About = { type: 'BOOK' | 'MEMBER'; id: number }
 
 function record(actor: UserE | null, action: string, details: string, about?: About) {
@@ -407,6 +421,7 @@ function makeReady(h: HoldE, copy: CopyE) {
   h.readyAt = now
   h.expiresAt = now + s.holdPickupDays * DAY
   notify(h.memberId, 'HOLD_READY', `Ready to collect: ${bookById(h.bookId)!.title}`, `Your hold is waiting at the desk for ${s.holdPickupDays} days.`, `/books/${h.bookId}`)
+  alertStaff('STAFF_AWAITING', `Awaiting collection: ${bookById(h.bookId)!.title}`, `Copy ${copy.barcode} is on the hold shelf for card ${userById(h.memberId)!.cardNumber}.`, '/holds?status=READY', `ready:${h.id}:${now}`)
 }
 
 /** Passes a freed copy to the first person waiting for the book, or puts it back on the shelf. */
@@ -430,6 +445,8 @@ function runJobs() {
     if (s.notifications.some((n) => n.userId === h.memberId && n.type === 'HOLD_REMINDER' && n.link === link && n.createdAt >= h.readyAt!)) continue
     notify(h.memberId, 'HOLD_REMINDER', `Last day to collect: ${bookById(h.bookId)!.title}`,
       'Your hold is still waiting at the desk. Please collect it within a day, or it goes to the next person.', link)
+    alertStaff('STAFF_EXPIRING', `Collection ends soon: ${bookById(h.bookId)!.title}`,
+      `The hold for card ${userById(h.memberId)!.cardNumber} ends within a day. If nobody collects it, the copy goes to the next person.`, '/holds?status=READY', `expiring:${h.id}:${h.readyAt}`)
     changed = true
   }
   return finishJobs(changed)
@@ -460,6 +477,7 @@ function finishJobs(changedSoFar: boolean) {
   const s = db()
   const now = Date.now()
   let changed = changedSoFar
+  const wentOverdue: { id: number; title: string; barcode: string }[] = []
   for (const l of s.loans.filter((l) => l.status === 'ACTIVE')) {
     const book = bookById(copyById(l.copyId)!.bookId)!
     if (!l.dueSoonNotified && l.dueAt >= now && l.dueAt <= now + 2 * DAY) {
@@ -470,8 +488,25 @@ function finishJobs(changedSoFar: boolean) {
     if (!l.overdueNotified && l.dueAt < now) {
       notify(l.memberId, 'OVERDUE', `Overdue: ${book.title}`, "This book is past its due date. A daily late fee applies until it's returned.", '/account')
       l.overdueNotified = true
+      wentOverdue.push({ id: l.id, title: book.title, barcode: copyById(l.copyId)!.barcode })
       changed = true
     }
+  }
+  if (wentOverdue.length > 0) {
+    const first = wentOverdue[0]
+    alertStaff('STAFF_OVERDUE', wentOverdue.length === 1 ? `Overdue: ${first.title}` : `${wentOverdue.length} books went overdue`,
+      wentOverdue.length === 1
+        ? `Copy ${first.barcode} is past its due date.`
+        : `${wentOverdue.slice(0, 3).map((l) => l.title).join(', ')}${wentOverdue.length > 3 ? ` and ${wentOverdue.length - 3} more` : ''} are past their due dates.`,
+      '/circulation?tab=OVERDUE', `overdue:${Math.min(...wentOverdue.map((l) => l.id))}`)
+  }
+  for (const b of s.books) {
+    const waiting = s.holds.filter((h) => h.bookId === b.id && h.status === 'WAITING')
+    if (waiting.length === 0 || s.copies.some((c) => c.bookId === b.id && ['AVAILABLE', 'ON_LOAN', 'ON_HOLD_SHELF'].includes(c.status))) continue
+    const sent = alertStaff('STAFF_INVENTORY', `No usable copies: ${b.title}`,
+      `${waiting.length} ${waiting.length === 1 ? 'person is' : 'people are'} waiting, but every copy is damaged, lost or withdrawn.`,
+      `/books/${b.id}`, `nocopies:${b.id}:${Math.min(...waiting.map((h) => h.id))}`)
+    if (sent > 0) changed = true
   }
   if (changed) save()
 }
@@ -728,6 +763,8 @@ function doReturn(loan: LoanE, staff: UserE, opts: ReturnOptions = { condition: 
   if (opts.condition === 'DAMAGED') {
     // A damaged copy goes to the repair shelf, not to the next person waiting.
     copy.status = 'DAMAGED'
+    alertStaff('STAFF_DAMAGED', `Damaged on return: ${book.title}`, `Copy ${copy.barcode} came back damaged and is off the shelf until it's repaired.`,
+      `/copies?status=DAMAGED&q=${encodeURIComponent(copy.barcode)}`, `damaged:${copy.id}:${Date.now()}`, staff.id)
     if (opts.damageCharge !== null) {
       damageFine = newFine(member.id, loan.id, opts.damageCharge, 'DAMAGE', opts.note ?? `Damaged copy ${copy.barcode}`)
       notify(member.id, 'FINE', `Damage charge for ${book.title}`, `A charge of ${damageFine.amount.toFixed(2)} ${s.currency} was added because the book came back damaged.`, '/account')
@@ -1356,7 +1393,7 @@ on('POST', '/books/:id/copies', (ctx, id) => {
   return created(added.map(copyDto))
 })
 on('PATCH', '/copies/:id', (ctx, id) => {
-  requireStaff(ctx)
+  const actor = requireStaff(ctx)
   const c = copyById(id)
   if (!c) throw notFound('Copy')
   const status = ctx.body.status as string | undefined
@@ -1369,6 +1406,11 @@ on('PATCH', '/copies/:id', (ctx, id) => {
     }
     c.status = status
     if (status === 'AVAILABLE') releaseCopy(c)
+    if (status === 'DAMAGED' || status === 'LOST') {
+      const title = bookById(c.bookId)!.title
+      alertStaff(status === 'DAMAGED' ? 'STAFF_DAMAGED' : 'STAFF_LOST', `${status === 'DAMAGED' ? 'Marked damaged' : 'Marked lost'}: ${title}`,
+        `Copy ${c.barcode} was taken off the shelf.`, `/copies?status=${status}&q=${encodeURIComponent(c.barcode)}`, `${status.toLowerCase()}:${c.id}:${Date.now()}`, actor.id)
+    }
   }
   if ('shelfLocation' in ctx.body) c.shelfLocation = blankToNull(ctx.body.shelfLocation)
   if (ctx.body.condition !== undefined && ctx.body.condition !== null) {
@@ -1495,6 +1537,7 @@ on('POST', '/copies/bulk', (ctx) => {
       throw conflict(`${one ? 'Copy' : 'Copies'} ${onLoan.slice(0, 5).map((c) => c.barcode).join(', ')}${onLoan.length > 5 ? ' and more' : ''} ${one ? 'is' : 'are'} on loan. Return ${one ? 'it' : 'them'} first, or leave ${one ? 'it' : 'them'} out of the selection.`)
     }
   }
+  const damaged: string[] = []
   for (const c of list) {
     if (status && status !== c.status) {
       if (c.status === 'ON_HOLD_SHELF') {
@@ -1503,9 +1546,15 @@ on('POST', '/copies/bulk', (ctx) => {
       }
       c.status = status
       if (status === 'AVAILABLE') releaseCopy(c)
+      if (status === 'DAMAGED') damaged.push(c.barcode)
     }
     if (shelf || clearShelf) c.shelfLocation = clearShelf ? null : shelf
     if (condition) c.condition = condition
+  }
+  if (damaged.length > 0) {
+    alertStaff('STAFF_DAMAGED', damaged.length === 1 ? `Copy ${damaged[0]} marked damaged` : `${damaged.length} copies marked damaged`,
+      `${damaged.slice(0, 5).join(', ')}${damaged.length > 5 ? ' and more' : ''} ${damaged.length === 1 ? 'was' : 'were'} taken off the shelf.`,
+      '/copies?status=DAMAGED', `damaged:bulk:${damaged[0]}:${Date.now()}`, actor.id)
   }
   const parts = [status && `marked as ${status.toLowerCase()}`, (shelf || clearShelf) && (clearShelf ? 'shelf cleared' : `moved to shelf ${shelf}`), condition && `noted as in ${condition.toLowerCase()} condition`].filter(Boolean)
   record(actor, 'COPIES_UPDATED', `updated ${list.length} ${list.length === 1 ? 'copy' : 'copies'}: ${parts.join(', ')}`)
@@ -1915,6 +1964,8 @@ on('POST', '/loans/:id/lost', (ctx, id) => {
   loan.returnedBy = v.id
   loan.returnCondition = 'LOST'
   copy.status = 'LOST'
+  alertStaff('STAFF_LOST', `Marked lost: ${book.title}`, `Copy ${copy.barcode} was marked lost while on loan.`,
+    `/copies?status=LOST&q=${encodeURIComponent(copy.barcode)}`, `lost:${copy.id}:${loan.returnedAt}`, v.id)
   if (s.lostItemFee > 0) {
     newFine(member.id, loan.id, s.lostItemFee, 'LOST', `Lost copy ${copy.barcode}`)
     notify(member.id, 'FINE', `Lost item fee for ${book.title}`, `A replacement fee of ${s.lostItemFee.toFixed(2)} ${s.currency} was added.`, '/account')
@@ -2021,7 +2072,10 @@ on('POST', '/holds', (ctx) => {
   const ahead = s.holds.filter((o) => o.bookId === book.id && o.status === 'WAITING' && o.placedAt < h.placedAt).length
   const free = ahead > 0 ? undefined : s.copies.filter((c) => c.bookId === book.id && c.status === 'AVAILABLE').sort((a, b) => a.id - b.id)[0]
   if (free) makeReady(h, free)
-  else notify(member.id, 'HOLD_PLACED', `On hold: ${book.title}`, `You're number ${ahead + 1} in line. We'll let you know when a copy is ready to collect.`, `/books/${book.id}`)
+  else {
+    notify(member.id, 'HOLD_PLACED', `On hold: ${book.title}`, `You're number ${ahead + 1} in line. We'll let you know when a copy is ready to collect.`, `/books/${book.id}`)
+    alertStaff('STAFF_HOLD_REQUEST', `New hold: ${book.title}`, `Card ${member.cardNumber} is number ${ahead + 1} in line.`, '/holds?status=WAITING', `hold:${h.id}`, isStaff(v) ? v.id : null)
+  }
   record(v, 'HOLD_PLACED', self ? `placed a hold on ${book.title}` : `placed a hold on ${book.title} for ${member.fullName}`, { type: 'BOOK', id: book.id })
   return created(holdDto(h))
 })
@@ -2184,6 +2238,10 @@ on('POST', '/fines/:id/pay', (ctx, id) => {
   } else {
     record(v, 'FINE_PAID', `took a part payment of ${p.amount.toFixed(2)} ${s.settings.currency} from ${name}, ${p.balanceAfter.toFixed(2)} ${s.settings.currency} still owed`, { type: 'MEMBER', id: f.memberId })
   }
+  const card = userById(f.memberId)!.cardNumber
+  alertStaff('STAFF_PAYMENT', `Payment taken: ${p.amount.toFixed(2)} ${s.settings.currency}`,
+    `Receipt RCPT-${String(p.id).padStart(6, '0')} for card ${card}${left === 0 ? '. The fine is paid.' : `. ${p.balanceAfter.toFixed(2)} ${s.settings.currency} is still owed.`}`,
+    `/members/${f.memberId}`, `payment:${p.id}`, v.id)
   return { fine: fineDto(f), payment: paymentDto(p) }
 })
 on('POST', '/fines/:id/waive', (ctx, id) => {
@@ -2199,6 +2257,8 @@ on('POST', '/fines/:id/waive', (ctx, id) => {
   if (note) f.note = note
   const cur = db().settings.currency
   const part = (f.paidAmount ?? 0) > 0 ? ` (the rest of ${f.amount.toFixed(2)} ${cur})` : ''
+  alertStaff('STAFF_PAYMENT', `Fine waived: ${left.toFixed(2)} ${cur}`, `${v.fullName} waived a fine for card ${userById(f.memberId)!.cardNumber}${note ? `: ${note}` : '.'}`,
+    `/members/${f.memberId}`, `waived:${f.id}`, v.id)
   record(v, 'FINE_WAIVED', `waived ${left.toFixed(2)} ${cur}${part} for ${userById(f.memberId)!.fullName}${note ? `: ${note}` : ''}`, { type: 'MEMBER', id: f.memberId })
   return fineDto(f)
 })
@@ -2257,9 +2317,48 @@ on('GET', '/notifications', (ctx) =>
   myNotes(requireViewer(ctx)).sort((a, b) => b.createdAt - a.createdAt || b.id - a.id).slice(0, 50)
     .map((n) => ({ id: n.id, type: n.type, title: n.title, message: n.message, link: n.link, read: n.isRead, createdAt: iso(n.createdAt) })))
 on('GET', '/notifications/unread-count', (ctx) => ({ count: myNotes(requireViewer(ctx)).filter((n) => !n.isRead).length }))
+const noteDto = (n: NotificationE) => ({ id: n.id, type: n.type, title: n.title, message: n.message, link: n.link, read: n.isRead, createdAt: iso(n.createdAt) })
+function noteFilter(category: string | null): (n: NotificationE) => boolean {
+  if (!category) return () => true
+  if (category === 'personal') return (n) => !STAFF_ALERTS.includes(n.type)
+  if (!STAFF_ALERTS.includes(category)) throw badRequest('There is no such kind of notification.')
+  return (n) => n.type === category
+}
+on('GET', '/notifications/history', (ctx) => {
+  const v = requireViewer(ctx)
+  const unread = ctx.q.get('unread')
+  if (unread && unread !== 'true' && unread !== 'false') throw badRequest('unread must be true or false.')
+  const keep = noteFilter(ctx.q.get('category'))
+  const rows = myNotes(v).filter((n) => keep(n) && (unread !== 'true' || !n.isRead)).sort((a, b) => b.createdAt - a.createdAt || b.id - a.id)
+  return paginate(rows, ctx.q.get('page'), ctx.q.get('size') ?? 20, noteDto)
+})
+on('GET', '/notifications/counts', (ctx) => {
+  const byType: Record<string, number> = {}
+  let unread = 0
+  for (const n of myNotes(requireViewer(ctx)).filter((n) => !n.isRead)) {
+    byType[n.type] = (byType[n.type] ?? 0) + 1
+    unread++
+  }
+  return { unread, byType }
+})
 on('POST', '/notifications/read-all', (ctx) => {
-  for (const n of myNotes(requireViewer(ctx))) n.isRead = true
+  const keep = noteFilter(ctx.q.get('category'))
+  for (const n of myNotes(requireViewer(ctx))) if (keep(n)) n.isRead = true
   return NO_CONTENT
+})
+on('POST', '/staff/announcements', (ctx) => {
+  const v = requireAdmin(ctx)
+  const title = String(ctx.body.title ?? '').trim()
+  const message = String(ctx.body.message ?? '').trim()
+  const errors: Record<string, string> = {}
+  if (!title) errors.title = 'Give the announcement a title'
+  else if (title.length > 160) errors.title = 'Keep the title under 160 characters'
+  if (!message) errors.message = 'Write the announcement'
+  else if (message.length > 500) errors.message = 'Keep the announcement under 500 characters'
+  if (Object.keys(errors).length > 0) invalid(errors)
+  const sent = alertStaff('STAFF_ANNOUNCE', title, message, null, `announce:${v.id}:${Date.now()}`)
+  record(v, 'ANNOUNCEMENT', `sent staff the announcement "${title}"`)
+  return created({ sent })
 })
 on('POST', '/notifications/:id/read', (ctx, id) => {
   const n = myNotes(requireViewer(ctx)).find((x) => x.id === id)

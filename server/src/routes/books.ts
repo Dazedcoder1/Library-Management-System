@@ -9,6 +9,7 @@ import { activeUser, deps, readJson, signedIn, staff } from '../http'
 import {
   BOOK_SELECT, COPY_SELECT, REVIEW_SELECT, bookDetail, bookSummary, copyDto, loadSettings, page, record, releaseCopy,
   requireBook, reviewDto, unreadyHoldOnCopy,
+  alertStaff,
 } from '../model'
 import { Check, blankToNull, clamp, idParam, intParam } from '../validate'
 
@@ -165,6 +166,12 @@ export function bookRoutes(app: Hono<AppEnv>) {
         if (cp.status === 'ON_HOLD_SHELF') await unreadyHoldOnCopy(tx, id)
         await tx.query('update copies set status = $2 where id = $1', [id, status])
         if (status === 'AVAILABLE') await releaseCopy(tx, id, await loadSettings(tx), now())
+        if (status === 'DAMAGED' || status === 'LOST') {
+          const at = now()
+          await alertStaff(tx, status === 'DAMAGED' ? 'STAFF_DAMAGED' : 'STAFF_LOST',
+            `${status === 'DAMAGED' ? 'Marked damaged' : 'Marked lost'}: ${cp.title}`, `Copy ${cp.barcode} was taken off the shelf.`,
+            `/copies?status=${status}&q=${encodeURIComponent(cp.barcode)}`, `${status.toLowerCase()}:${id}:${at.getTime()}`, at, actor.id)
+        }
         await record(tx, actor, 'COPY_STATUS',
           `marked copy ${cp.barcode} of ${cp.title} as ${status.toLowerCase().replace(/_/g, ' ')}`, now(), { type: 'BOOK', id: cp.book_id })
       }

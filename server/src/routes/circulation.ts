@@ -8,8 +8,7 @@ import { deps, readJson, signedIn, staff, type Ctx } from '../http'
 import {
   FINE_SELECT, HOLD_SELECT, LOAN_SELECT, USER_SELECT, borrowProblem, checkCanBorrow, daysOverdue, fineById, fineDto, holdById, holdDto,
   loadSettings, loanById, loanDto, makeReady, money, renewProblems, notify, overdueFine, page, readyIfFree, record, releaseCopy, unpaidTotal, fromCents,
-  type Settings,
-} from '../model'
+  type Settings, alertStaff } from '../model'
 import { expireHolds } from '../jobs'
 import { plusDays } from '../time'
 import { Check, blankToNull, clamp, idParam, intParam } from '../validate'
@@ -141,6 +140,9 @@ async function doReturn(db: Db, loanId: number, actor: User, s: Settings, now: D
   if (opts.condition === 'DAMAGED') {
     // A damaged copy goes to the repair shelf, not to the next person waiting.
     await db.query("update copies set status = 'DAMAGED' where id = $1", [loan.copy_id])
+    await alertStaff(db, 'STAFF_DAMAGED', `Damaged on return: ${loan.title}`,
+      `Copy ${loan.barcode} came back damaged and is off the shelf until it's repaired.`, `/copies?status=DAMAGED&q=${encodeURIComponent(loan.barcode)}`,
+      `damaged:${loan.copy_id}:${now.getTime()}`, now, actor.id)
     if (opts.damageCents !== null) {
       damageFineId = await newFine(db, loan.member_id, loanId, opts.damageCents, 'DAMAGE', opts.note ?? `Damaged copy ${loan.barcode}`, now)
       await notify(db, loan.member_id, 'FINE', `Damage charge for ${loan.title}`,
@@ -494,6 +496,8 @@ export function circulationRoutes(app: Hono<AppEnv>) {
       const at = now()
       await tx.query("update loans set status = 'LOST', returned_at = $2, returned_by = $3, return_condition = 'LOST' where id = $1", [id, at, actor.id])
       await tx.query("update copies set status = 'LOST' where id = $1", [l.copy_id])
+      await alertStaff(tx, 'STAFF_LOST', `Marked lost: ${l.title}`, `Copy ${l.barcode} was marked lost while on loan.`,
+        `/copies?status=LOST&q=${encodeURIComponent(l.barcode)}`, `lost:${l.copy_id}:${at.getTime()}`, at, actor.id)
       if (s.lostItemFee > 0) {
         await newFine(tx, l.member_id, id, s.lostItemFee, 'LOST', `Lost copy ${l.barcode}`, at)
         await notify(tx, l.member_id, 'FINE', `Lost item fee for ${l.title}`,
@@ -639,6 +643,9 @@ export function circulationRoutes(app: Hono<AppEnv>) {
       if (placed?.status === 'WAITING') {
         await notify(tx, member.id, 'HOLD_PLACED', `On hold: ${book.title}`,
           `You're number ${placed.position} in line. We'll let you know when a copy is ready to collect.`, `/books/${book.id}`, at)
+        await alertStaff(tx, 'STAFF_HOLD_REQUEST', `New hold: ${book.title}`,
+          `Card ${member.card_number} is number ${placed.position} in line.`, '/holds?status=WAITING', `hold:${h!.id}`, at,
+          actor.role === 'MEMBER' ? null : actor.id)
       }
       await record(tx, actor, 'HOLD_PLACED', self ? `placed a hold on ${book.title}` : `placed a hold on ${book.title} for ${member.full_name}`, at, { type: 'BOOK', id: book.id })
       return holdById(tx, h!.id)

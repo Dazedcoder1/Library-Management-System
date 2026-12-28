@@ -286,14 +286,35 @@ Tables by report: circulation `activity`, `mostBorrowed` (top 20), `overdue` (no
 
 ## Notifications
 
-| Method | Path | Notes |
-|---|---|---|
-| GET | `/notifications` | newest 50 → `Notification[]` |
-| GET | `/notifications/unread-count` | `{ count }` |
-| POST | `/notifications/{id}/read` | 204 |
-| POST | `/notifications/read-all` | 204 |
+Everyone signed in sees their own notifications. Librarians and admins also get staff alerts, one copy each.
 
-`Notification`: `{ id, type: "DUE_SOON"|"OVERDUE"|"HOLD_READY"|"HOLD_EXPIRED"|"FINE"|"INFO", title, message, link, read, createdAt }`
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| GET | `/notifications` | signed in | newest 50 → `Notification[]` |
+| GET | `/notifications/history` | signed in | `category` (`personal` or a staff alert type), `unread=true`, `page`, `size` → `Page<Notification>`, newest first |
+| GET | `/notifications/counts` | signed in | unread → `{ unread, byType: { [type]: count } }` |
+| GET | `/notifications/unread-count` | signed in | `{ count }` |
+| POST | `/notifications/{id}/read` | signed in | 204 |
+| POST | `/notifications/read-all` | signed in | `category` (optional) marks only that kind; 204 |
+| POST | `/staff/announcements` | admin | `{ title, message }` → 201 `{ sent }`; every active librarian and admin gets it |
+
+`Notification`: `{ id, type, title, message, link, read, createdAt }`. Member types: `DUE_SOON`, `OVERDUE`, `HOLD_PLACED`, `HOLD_READY`, `HOLD_REMINDER`, `HOLD_EXPIRED`, `HOLD_CANCELLED`, `FINE`, `INFO`.
+
+Staff alert types, and when they are sent:
+
+| Type | When |
+|---|---|
+| `STAFF_OVERDUE` | the scheduled job finds loans that went overdue since its last run (one alert for all of them) |
+| `STAFF_HOLD_REQUEST` | someone places a hold that has to wait |
+| `STAFF_AWAITING` | a copy goes onto the hold shelf for someone |
+| `STAFF_EXPIRING` | a ready hold has less than a day left to collect |
+| `STAFF_INVENTORY` | people are waiting for a book with no copy that could be lent |
+| `STAFF_DAMAGED` | a copy comes back damaged or is marked damaged |
+| `STAFF_LOST` | a copy is marked lost |
+| `STAFF_PAYMENT` | a payment is taken or a fine waived |
+| `STAFF_ANNOUNCE` | an admin messages all staff |
+
+Alerts name members by library card only. Whoever did the thing doesn't get the alert about it. Each alert has a key, so the same alert never reaches anyone twice.
 
 ## Dashboard (staff)
 

@@ -1,11 +1,12 @@
 import type { Hono } from 'hono'
+import type { Row } from '../db'
 import { count, one } from '../db'
-import { notFound } from '../errors'
+import { badRequest, notFound } from '../errors'
 import type { AppEnv } from '../http'
 import { admin, deps, readJson, signedIn, staff } from '../http'
-import { fromCents, loadSettings, money, record, settingsDto, toCents } from '../model'
+import { STAFF_ALERTS, alertStaff, fromCents, loadSettings, money, page, record, settingsDto, toCents } from '../model'
 import { addDays, localDate, plusDays, startOfDay } from '../time'
-import { Check, idParam } from '../validate'
+import { Check, clamp, idParam, intParam } from '../validate'
 import { activityDto } from './admin'
 import { OPERATIONAL_ACTIONS } from './dashboard'
 
@@ -16,9 +17,38 @@ export function miscRoutes(app: Hono<AppEnv>) {
     const user = signedIn(c)
     const rows = await deps(c).db.query(
       'select * from notifications where user_id = $1 order by created_at desc, id desc limit 50', [user.id])
-    return c.json(rows.map((n) => ({
-      id: n.id, type: n.type, title: n.title, message: n.message, link: n.link, read: n.is_read, createdAt: n.created_at,
-    })))
+    return c.json(rows.map(notificationDto))
+  })
+
+  /** Every notification, newest first, a page at a time, optionally for one kind of alert or only unread ones. */
+  app.get('/api/notifications/history', async (c) => {
+    const user = signedIn(c)
+    const { db } = deps(c)
+    const params: unknown[] = [user.id]
+    const filter = notificationFilter(c.req.query('category'), params)
+    const unread = c.req.query('unread')
+    if (unread !== undefined && unread !== '' && unread !== 'true' && unread !== 'false') throw badRequest('unread must be true or false.')
+    const where = `user_id = $1${filter}${unread === 'true' ? ' and is_read = false' : ''}`
+    const pageNo = Math.max(intParam(c.req.query('page'), 0), 0)
+    const size = clamp(intParam(c.req.query('size'), 20))
+    const total = await count(db, `select count(*) as n from notifications where ${where}`, params)
+    const rows = await db.query(
+      `select * from notifications where ${where} order by created_at desc, id desc limit ${size} offset ${pageNo * size}`, params)
+    return c.json(page(rows.map(notificationDto), pageNo, size, total))
+  })
+
+  /** Unread notifications in all, and for each kind, for the tabs of the notification centre. */
+  app.get('/api/notifications/counts', async (c) => {
+    const user = signedIn(c)
+    const rows = await deps(c).db.query<{ type: string; n: string }>(
+      'select type, count(*) as n from notifications where user_id = $1 and is_read = false group by type', [user.id])
+    const byType: Record<string, number> = {}
+    let unread = 0
+    for (const r of rows) {
+      byType[r.type] = Number(r.n)
+      unread += Number(r.n)
+    }
+    return c.json({ unread, byType })
   })
 
   app.get('/api/notifications/unread-count', async (c) => {
@@ -36,10 +66,31 @@ export function miscRoutes(app: Hono<AppEnv>) {
     return c.body(null, 204)
   })
 
+  /** Marks everything read, or only one kind when `category` is given. */
   app.post('/api/notifications/read-all', async (c) => {
     const user = signedIn(c)
-    await deps(c).db.query('update notifications set is_read = true where user_id = $1 and is_read = false', [user.id])
+    const params: unknown[] = [user.id]
+    const filter = notificationFilter(c.req.query('category'), params)
+    await deps(c).db.query(`update notifications set is_read = true where user_id = $1 and is_read = false${filter}`, params)
     return c.body(null, 204)
+  })
+
+  /** An admin's message to every librarian and admin, shown in their notification centre. */
+  app.post('/api/staff/announcements', async (c) => {
+    const actor = admin(c)
+    const { db, now } = deps(c)
+    const v = new Check(await readJson(c))
+    const title = v.str('title', { required: 'Give the announcement a title', max: 160, maxMsg: 'Keep the title under 160 characters' })
+    const message = v.str('message', { required: 'Write the announcement', max: 500, maxMsg: 'Keep the announcement under 500 characters' })
+    v.done()
+    const at = now()
+    const sent = await db.tx(async (tx) => {
+      const key = `announce:${actor.id}:${at.getTime()}`
+      await alertStaff(tx, 'STAFF_ANNOUNCE', title!.trim(), message!.trim(), null, key, at)
+      await record(tx, actor, 'ANNOUNCEMENT', `sent staff the announcement "${title!.trim()}"`, at)
+      return count(tx, 'select count(*) as n from notifications where dedupe_key = $1', [key])
+    })
+    return c.json({ sent }, 201)
   })
 
   // ---- dashboard ----
@@ -138,4 +189,20 @@ export function miscRoutes(app: Hono<AppEnv>) {
     })
     return c.json(settingsDto(saved))
   })
+}
+
+function notificationDto(n: Row) {
+  return { id: n.id, type: n.type, title: n.title, message: n.message, link: n.link, read: n.is_read, createdAt: n.created_at }
+}
+
+/** `personal` is everything that isn't a staff alert; a staff alert kind narrows to that kind. */
+function notificationFilter(category: string | undefined, params: unknown[]): string {
+  if (category === undefined || category === '') return ''
+  if (category === 'personal') {
+    params.push([...STAFF_ALERTS])
+    return ` and not (type = any($${params.length}::text[]))`
+  }
+  if (!(STAFF_ALERTS as readonly string[]).includes(category)) throw badRequest('There is no such kind of notification.')
+  params.push(category)
+  return ` and type = $${params.length}`
 }

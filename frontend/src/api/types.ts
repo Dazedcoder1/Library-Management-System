@@ -409,7 +409,37 @@ export interface MeSummary {
   dueSoon: number
 }
 
-export type NotificationType = 'DUE_SOON' | 'OVERDUE' | 'HOLD_PLACED' | 'HOLD_READY' | 'HOLD_REMINDER' | 'HOLD_EXPIRED' | 'HOLD_CANCELLED' | 'FINE' | 'INFO'
+export type StaffAlertType =
+  | 'STAFF_OVERDUE'
+  | 'STAFF_HOLD_REQUEST'
+  | 'STAFF_AWAITING'
+  | 'STAFF_EXPIRING'
+  | 'STAFF_INVENTORY'
+  | 'STAFF_DAMAGED'
+  | 'STAFF_LOST'
+  | 'STAFF_PAYMENT'
+  | 'STAFF_ANNOUNCE'
+
+export type NotificationType =
+  | 'DUE_SOON'
+  | 'OVERDUE'
+  | 'HOLD_PLACED'
+  | 'HOLD_READY'
+  | 'HOLD_REMINDER'
+  | 'HOLD_EXPIRED'
+  | 'HOLD_CANCELLED'
+  | 'FINE'
+  | 'INFO'
+  | StaffAlertType
+
+/** `personal` is everything that isn't a staff alert. */
+export type NotificationCategory = 'personal' | StaffAlertType
+
+/** Unread notifications in all, and for each kind. */
+export interface NotificationCounts {
+  unread: number
+  byType: Partial<Record<NotificationType, number>>
+}
 
 export interface AppNotification {
   id: number
