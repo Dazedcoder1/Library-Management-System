@@ -61,13 +61,15 @@ export function PaymentDialog({ fine, onClose }: { fine: Fine | null; onClose: (
 
   const owedCents = fine ? Math.round(fine.balance * 100) : 0
   const cents = parseAmount(amount)
-  const problem =
-    cents === null
+  // The dialog keeps rendering for a moment after it closes, when there is no fine any more.
+  const problem = !fine
+    ? null
+    : cents === null
       ? 'Enter an amount like 25 or 12.50'
       : cents <= 0
         ? 'Enter an amount above zero'
         : cents > owedCents
-          ? `Only ${money(fine!.balance)} is owed`
+          ? `Only ${money(fine.balance)} is owed`
           : null
 
   const submit = async () => {
@@ -132,7 +134,19 @@ export function PaymentDialog({ fine, onClose }: { fine: Fine | null; onClose: (
           }}
         >
           <Field label="Amount received" hint="Less than the full amount leaves the rest owed." error={error ?? undefined}>
-            {(id) => <Input id={id} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} aria-invalid={!!error} autoFocus />}
+            {(id) => (
+              <Input
+                id={id}
+                inputMode="decimal"
+                value={amount}
+                onChange={(e) => {
+                  setAmount(e.target.value)
+                  setError(null)
+                }}
+                aria-invalid={!!error}
+                autoFocus
+              />
+            )}
           </Field>
           <Field label="Paid by">
             {(id) => (
