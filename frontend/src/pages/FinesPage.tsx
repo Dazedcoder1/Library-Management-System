@@ -63,7 +63,7 @@ export default function FinesPage() {
   const summary = useQuery({ queryKey: ['fines', 'summary', range.from, range.to], queryFn: () => finesApi.summary(range) })
   const fines = useQuery({
     queryKey: ['fines', tab, debouncedQ, reason, sort, page],
-    queryFn: () => finesApi.list({ status: tab as Exclude<Tab, 'PAYMENTS'>, q: debouncedQ || undefined, reason: reason || undefined, sort, page, size: 20 }),
+    queryFn: ({ signal }) => finesApi.list({ status: tab as Exclude<Tab, 'PAYMENTS'>, q: debouncedQ || undefined, reason: reason || undefined, sort, page, size: 20 }, signal),
     placeholderData: keepPreviousData,
     enabled: tab !== 'PAYMENTS',
   })

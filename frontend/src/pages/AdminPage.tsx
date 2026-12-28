@@ -224,7 +224,7 @@ function UsersSection() {
   const search = useDebounce(q)
   const users = useQuery({
     queryKey: ['users', { q: search, role, status, page, size: 15 }],
-    queryFn: () => usersApi.list({ q: search, role, status, page, size: 15 }),
+    queryFn: ({ signal }) => usersApi.list({ q: search, role, status, page, size: 15 }, signal),
     placeholderData: keepPreviousData,
   })
 
@@ -373,7 +373,7 @@ function BooksSection() {
   const genres = useQuery({ queryKey: ['books', 'genres'], queryFn: booksApi.genres })
   const books = useQuery({
     queryKey: ['books', 'list', { q: search, genre, page, size: 20, sort: 'title' }],
-    queryFn: () => booksApi.list({ q: search, genre: genre || undefined, page, size: 20, sort: 'title' }),
+    queryFn: ({ signal }) => booksApi.list({ q: search, genre: genre || undefined, page, size: 20, sort: 'title' }, signal),
     placeholderData: keepPreviousData,
   })
   const rows = books.data?.content ?? []

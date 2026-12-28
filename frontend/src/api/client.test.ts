@@ -24,6 +24,26 @@ describe('request', () => {
     expect((init.headers as Record<string, string>).Authorization).toBe('Bearer abc')
   })
 
+  it('passes the abort signal to fetch, and lets a called-off search fail as aborted, not as a network problem', async () => {
+    const fetchMock = vi.fn(
+      (_url: string, init: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => init.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const controller = new AbortController()
+    const pending = request('/books', { query: { q: 'du' }, signal: controller.signal })
+    controller.abort()
+    const err = await pending.catch((e: unknown) => e)
+    expect(err).not.toBeInstanceOf(ApiError)
+    expect((err as DOMException).name).toBe('AbortError')
+    expect((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].signal).toBe(controller.signal)
+
+    vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new TypeError('Failed to fetch'))))
+    const offline = await request('/books').catch((e: unknown) => e)
+    expect(offline).toBeInstanceOf(ApiError)
+    expect((offline as ApiError).status).toBe(0)
+  })
+
   it('turns API errors into ApiError with the server message and field errors', async () => {
     vi.stubGlobal(
       'fetch',

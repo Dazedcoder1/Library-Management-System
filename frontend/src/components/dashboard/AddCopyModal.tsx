@@ -25,7 +25,7 @@ export function AddCopyModal({ open, onClose }: { open: boolean; onClose: () => 
 
   const results = useQuery({
     queryKey: ['books', 'pick', term],
-    queryFn: () => booksApi.list({ q: term, size: 6 }),
+    queryFn: ({ signal }) => booksApi.list({ q: term, size: 6 }, signal),
     enabled: open && term.length >= 2 && !book,
   })
 

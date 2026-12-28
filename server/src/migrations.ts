@@ -424,6 +424,38 @@ create table rate_limit_events (
 create index idx_rate_limit_events_key on rate_limit_events (key, at);
 `,
   },
+  {
+    version: 17,
+    name: 'speed indexes',
+    sql: `
+-- Indexes for the date ranges the overview, reports and scheduled job read, and for searching titles, authors and
+-- names by any part of the word. Only adds indexes. Text search uses the pg_trgm extension where the database offers
+-- it; where it doesn't, those three indexes are skipped and search works as before. Rolling back means dropping the
+-- indexes.
+create index idx_loans_checked_out on loans (checked_out_at);
+create index idx_loans_returned on loans (returned_at);
+create index idx_loan_renewals_at on loan_renewals (renewed_at);
+create index idx_holds_status_expires on holds (status, expires_at);
+create index idx_users_role_created on users (role, created_at);
+create index idx_fines_created on fines (created_at);
+create index idx_fines_resolved on fines (resolved_at);
+create index idx_activities_entity on activities (entity_type, entity_id, created_at);
+do $$
+begin
+  create extension if not exists pg_trgm;
+exception when others then
+  raise notice 'pg_trgm is not available here, so text search stays unindexed';
+end $$;
+do $$
+begin
+  if exists (select 1 from pg_extension where extname = 'pg_trgm') then
+    execute 'create index if not exists idx_books_title_trgm on books using gin (lower(title) gin_trgm_ops)';
+    execute 'create index if not exists idx_books_authors_trgm on books using gin (lower(authors) gin_trgm_ops)';
+    execute 'create index if not exists idx_users_name_trgm on users using gin (lower(full_name) gin_trgm_ops)';
+  end if;
+end $$;
+`,
+  },
 ]
 
 /** Brings the schema up to date. Safe to run from several copies of the server at once. */

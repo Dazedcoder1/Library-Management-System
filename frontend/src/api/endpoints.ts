@@ -95,7 +95,7 @@ export interface BookQuery extends Query {
 }
 
 export const booksApi = {
-  list: (query: BookQuery) => http.get<Page<BookSummary>>('/books', query),
+  list: (query: BookQuery, signal?: AbortSignal) => http.get<Page<BookSummary>>('/books', query, signal),
   genres: () => http.get<{ genre: string; count: number }[]>('/books/genres'),
   get: (id: number) => http.get<BookDetail>(`/books/${id}`),
   similar: (id: number) => http.get<BookSummary[]>(`/books/${id}/similar`),
@@ -158,14 +158,14 @@ export interface CopyQuery extends Query {
 
 export const inventoryApi = {
   summary: () => http.get<InventorySummary>('/inventory/summary'),
-  copies: (q: CopyQuery) => http.get<Page<InventoryCopy>>('/copies', q),
+  copies: (q: CopyQuery, signal?: AbortSignal) => http.get<Page<InventoryCopy>>('/copies', q, signal),
   history: (id: number) => http.get<CopyLoan[]>(`/copies/${id}/loans`),
   bulk: (body: BulkCopyChange) => http.post<{ updated: number }>('/copies/bulk', body),
   exportCsv: (q: CopyQuery) => request<Response>('/copies/export', { raw: true, query: { ...q, page: undefined, size: undefined, sort: undefined } }),
 }
 
 export const usersApi = {
-  list: (query: UserQuery) => http.get<Page<User>>('/users', query),
+  list: (query: UserQuery, signal?: AbortSignal) => http.get<Page<User>>('/users', query, signal),
   get: (id: number) => http.get<User>(`/users/${id}`),
   byCard: (card: string) => http.get<User>(`/users/by-card/${encodeURIComponent(card)}`),
   create: (body: { fullName: string; email: string; phone?: string; password: string; role?: Role }) =>
@@ -208,7 +208,7 @@ export type LoanQuery = {
 }
 
 export const loansApi = {
-  list: (query: LoanQuery) => http.get<Page<Loan>>('/loans', query),
+  list: (query: LoanQuery, signal?: AbortSignal) => http.get<Page<Loan>>('/loans', query, signal),
   librarians: () => http.get<LoanLibrarian[]>('/loans/librarians'),
   get: (id: number) => http.get<LoanDetail>(`/loans/${id}`),
   previewCheckout: (body: { memberId?: number; cardNumber?: string; barcode: string }) =>
@@ -228,8 +228,8 @@ export type HoldFilter = 'ACTIVE' | 'WAITING' | 'READY' | 'FULFILLED' | 'CANCELL
 export type HoldSort = 'queue' | 'oldest' | 'newest' | 'expiring' | 'book'
 
 export const holdsApi = {
-  list: (query: { status?: HoldFilter; memberId?: number; q?: string; sort?: HoldSort; page?: number; size?: number }) =>
-    http.get<Page<Hold>>('/holds', { ...query, status: query.status === 'ACTIVE' ? undefined : query.status }),
+  list: (query: { status?: HoldFilter; memberId?: number; q?: string; sort?: HoldSort; page?: number; size?: number }, signal?: AbortSignal) =>
+    http.get<Page<Hold>>('/holds', { ...query, status: query.status === 'ACTIVE' ? undefined : query.status }, signal),
   summary: () => http.get<HoldSummary>('/holds/summary'),
   place: (bookId: number, memberId?: number) => http.post<Hold>('/holds', { bookId, memberId }),
   cancel: (id: number) => http.del(`/holds/${id}`),
@@ -252,7 +252,7 @@ export const finesApi = {
     sort?: FineSort
     page?: number
     size?: number
-  }) => http.get<Page<Fine>>('/fines', query),
+  }, signal?: AbortSignal) => http.get<Page<Fine>>('/fines', query, signal),
   get: (id: number) => http.get<FineDetail>(`/fines/${id}`),
   summary: (query: { from?: string; to?: string } = {}) => http.get<FineSummary>('/fines/summary', query),
   create: (body: { memberId: number; amount: number; reason: FineReason; note?: string }) =>
