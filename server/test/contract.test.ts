@@ -164,6 +164,8 @@ describe('answers match what the website expects', () => {
     ok(await lib.post(`/notifications/${notes[0].id}/read`, second.token), 204)
     pageOf('AppNotification', ok(await lib.get('/notifications/history', second.token)))
     shaped('NotificationCounts', ok(await lib.get('/notifications/counts', lib.admin)))
+    shaped('StaffPreferences', ok(await lib.get('/me/preferences', lib.admin)))
+    shaped('StaffPreferences', ok(await lib.put('/me/preferences', lib.admin, { tableDensity: 'compact' })))
 
     const dash = ok(await lib.get('/dashboard', lib.admin))
     shaped('Dashboard', dash)

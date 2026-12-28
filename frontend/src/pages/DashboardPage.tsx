@@ -1,4 +1,5 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { usePreferences } from '../hooks/preferences'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import {
@@ -122,8 +123,18 @@ export default function DashboardPage() {
   const money = useMoney()
   const { resolved } = useTheme()
   const [adding, setAdding] = useState(false)
-  const [preset, setPreset] = useState<RangePreset>('30')
+  const { prefs, loaded: prefsLoaded } = usePreferences()
+  const [preset, setPreset] = useState<RangePreset>(prefs.dashboardRange)
   const [custom, setCustom] = useState(() => presetRange(30))
+  const [presetTouched, setPresetTouched] = useState(false)
+  // Starts from the range in the staff member's preferences, once they have loaded, unless they already picked one.
+  useEffect(() => {
+    if (prefsLoaded && !presetTouched) setPreset(prefs.dashboardRange)
+  }, [prefsLoaded, prefs.dashboardRange, presetTouched])
+  const choosePreset = (v: RangePreset) => {
+    setPresetTouched(true)
+    setPreset(v)
+  }
   const [genre, setGenre] = useState('')
   const [category, setCategory] = useState<ActivityCategory>('all')
 
@@ -237,7 +248,7 @@ export default function DashboardPage() {
             </p>
           </div>
           <div className="flex flex-wrap items-end gap-3">
-            <Tabs value={preset} onChange={setPreset} items={RANGE_PRESETS} />
+            <Tabs value={preset} onChange={choosePreset} items={RANGE_PRESETS} />
             <Field label="Genre" className="w-44">
               {(id) => (
                 <Select id={id} value={genre} onChange={(e) => setGenre(e.target.value)}>

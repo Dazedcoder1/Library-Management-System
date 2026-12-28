@@ -329,6 +329,23 @@ describe('demo server', () => {
     expect((await history(priya, '&category=STAFF_ANNOUNCE'))[0].title).toBe('Stocktake')
   })
 
+  it('keeps each staff member\'s preferences, and stops the alerts they turned off', async () => {
+    const admin = await login('admin@library.local', 'admin123')
+    const priya = await login('librarian@library.local', 'librarian123')
+    const member = await login('member@library.local', 'member123')
+    expect((await call('GET', '/me/preferences', priya)).body.tableDensity).toBe('comfortable')
+    const saved = (await call('PUT', '/me/preferences', priya, { tableDensity: 'compact', mutedAlerts: ['STAFF_DAMAGED'] })).body
+    expect(saved).toMatchObject({ tableDensity: 'compact', mutedAlerts: ['STAFF_DAMAGED'], catalogueView: 'grid' })
+    expect((await call('PUT', '/me/preferences', priya, { mutedAlerts: ['STAFF_ANNOUNCE'] })).status).toBe(400)
+    expect((await call('PUT', '/me/preferences', priya, { tableDensity: 'tiny' })).status).toBe(400)
+    expect((await call('GET', '/me/preferences', member)).status).toBe(403)
+
+    const copy = (await call('GET', '/copies?q=BC1552501', priya)).body.content[0]
+    expect((await call('PATCH', `/copies/${copy.id}`, admin, { status: 'DAMAGED' })).status).toBe(200)
+    const kinds = (await call('GET', '/notifications/history', priya)).body.content.map((n: { type: string }) => n.type)
+    expect(kinds).not.toContain('STAFF_DAMAGED')
+  })
+
   it('builds the four reports the way the server does, and exports a table as CSV with formulas made plain', async () => {
     const admin = await login('admin@library.local', 'admin123')
     const member = await login('member@library.local', 'member123')

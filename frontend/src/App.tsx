@@ -22,7 +22,7 @@ const MembersPage = lazy(() => import('./pages/MembersPage'))
 const MemberDetailPage = lazy(() => import('./pages/MemberDetailPage'))
 const AccountPage = lazy(() => import('./pages/AccountPage'))
 const NotificationsPage = lazy(() => import('./pages/NotificationsPage'))
-const SettingsPage = lazy(() => import('./pages/SettingsPage'))
+const StaffSettingsPage = lazy(() => import('./pages/StaffSettingsPage'))
 const DiscoverPage = lazy(() => import('./pages/DiscoverPage'))
 const ReaderPage = lazy(() => import('./pages/ReaderPage'))
 const ShelfPage = lazy(() => import('./pages/ShelfPage'))
@@ -88,7 +88,7 @@ export function App() {
           <Route path="ask" element={<LibrarianPage />} />
           <Route path="admin" element={<RequireAdmin><AdminPage /></RequireAdmin>} />
           <Route path="notifications" element={<RequireAuth><NotificationsPage /></RequireAuth>} />
-          <Route path="settings" element={<RequireAdmin><SettingsPage /></RequireAdmin>} />
+          <Route path="settings" element={<RequireStaff><StaffSettingsPage /></RequireStaff>} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Routes>

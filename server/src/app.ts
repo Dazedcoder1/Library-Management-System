@@ -21,6 +21,7 @@ import { dashboardRoutes } from './routes/dashboard'
 import { inventoryRoutes } from './routes/inventory'
 import { isbnRoutes } from './routes/isbn'
 import { fineRoutes } from './routes/fines'
+import { preferenceRoutes } from './routes/preferences'
 import { reportRoutes } from './routes/reports'
 import { runJobs } from './jobs'
 
@@ -85,6 +86,7 @@ export function createApp(deps: Deps) {
   inventoryRoutes(app)
   isbnRoutes(app)
   fineRoutes(app)
+  preferenceRoutes(app)
   reportRoutes(app)
 
   // Run by Neon's schedule trigger: reminders for due and overdue books, and expiry of uncollected holds.

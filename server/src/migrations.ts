@@ -395,6 +395,20 @@ create unique index uq_notifications_dedupe on notifications (user_id, dedupe_ke
 create index idx_notifications_unread on notifications (user_id, is_read, type);
 `,
   },
+  {
+    version: 15,
+    name: 'staff preferences',
+    sql: `
+-- Each librarian's and admin's own preferences (table density, default views, which alerts they get, motion and text
+-- size), kept as a small JSON text so new preferences need no new column. Only adds a table; nothing reads it unless
+-- it has a row. Rolling back means dropping the table.
+create table staff_preferences (
+    user_id    bigint primary key references users (id) on delete cascade,
+    prefs      text not null default '{}',
+    updated_at timestamp(6) with time zone not null
+);
+`,
+  },
 ]
 
 /** Brings the schema up to date. Safe to run from several copies of the server at once. */

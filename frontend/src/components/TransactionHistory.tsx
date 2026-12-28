@@ -1,3 +1,4 @@
+import { usePreferences } from '../hooks/preferences'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
@@ -39,7 +40,8 @@ function Chip({ icon, label, onRemove }: { icon: ReactNode; label: string; onRem
  */
 export function TransactionHistory() {
   const [params, setParams] = useSearchParams()
-  const f = readFilters(params)
+  const { prefs } = usePreferences()
+  const f = readFilters(params, prefs.circulationTab)
   const [q, setQ] = useState(f.q)
   const debouncedQ = useDebounce(q.trim(), 300)
   const [open, setOpen] = useState<number | null>(null)
