@@ -74,7 +74,9 @@ describe('operational reports', () => {
     expect(res.headers.get('content-type')).toContain('text/csv')
     expect(res.headers.get('content-disposition')).toContain('inventory-lowCirculation-2026-03-01')
     const text = new TextDecoder().decode(res.bytes)
-    expect(text.split('\r\n')[0]).toBe('\ufeffBook,Author,Copies,Last borrowed')
+    // A byte order mark first, so spreadsheets read the file as UTF-8. TextDecoder drops it from the text.
+    expect([...res.bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf])
+    expect(text.split('\r\n')[0]).toBe('Book,Author,Copies,Last borrowed')
     expect(text).toContain(`"'=HYPERLINK(""http://x"")"`)
 
     ok(await lib.get('/reports/inventory', m.token), 403)
