@@ -71,6 +71,7 @@ These accounts exist only in the demo. A real library starts with no accounts an
 - **Notifications** when a hold is ready, a loan is due soon or a loan is overdue.
 - **Staff notification centre:** librarians and admins get alerts for books that went overdue, new holds, books waiting on the hold shelf and holds about to run out, books people wait for with no copy to lend, damaged and lost copies, and payments and waivers, plus messages an admin sends all staff. Alerts are grouped by kind with unread counts, can be marked read one kind at a time, link to the record they're about, and never arrive twice. Members appear only by library card.
 - **Staff settings:** every librarian and admin has their own preferences under Settings: compact or comfortable tables, whether Book inventory opens as covers or a list, which tab the circulation desk opens on, the Overview's default dates, which kinds of alert they get, and display options (theme, no animations, larger text). They follow the person to any device. Admins also find the library's lending rules there, which only admins can change.
+- **Security:** sign-in is refused for a while after repeated wrong passwords, bulk sign-ups from one address are limited, API answers carry safe headers and aren't cached, and members can never open each other's records. [docs/SECURITY.md](docs/SECURITY.md) has the full review.
 - **Hindi and Bengali:** the site's own text in English, हिन्दी or বাংলা. Book texts and titles stay in their own language.
 - **Ask a librarian:** describe what you'd like to read and get matching books from the catalogue by keyword.
 
@@ -279,7 +280,7 @@ docs/screenshots/        pictures used in this README
 
 ## Roadmap
 
-The librarian workspace is being built in steps, one pull request each. Done so far: staff navigation, the Overview dashboard, the circulation desk, renewals, transaction history, receipts, barcode scanning, inventory, ISBN lookup, members, reservations, fines and payments, reports, the staff notification centre and staff settings. Next comes a final round of security, speed and accessibility checks.
+The librarian workspace is being built in steps, one pull request each. Done so far: staff navigation, the Overview dashboard, the circulation desk, renewals, transaction history, receipts, barcode scanning, inventory, ISBN lookup, members, reservations, fines and payments, reports, the staff notification centre, staff settings and a security review. Next come speed and accessibility checks and a final pass over the brief.
 
 ## History
 
