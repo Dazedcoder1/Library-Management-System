@@ -432,6 +432,17 @@ export type NotificationType =
   | 'INFO'
   | StaffAlertType
 
+/** A staff member's own preferences. Library-wide lending rules stay in the admin's settings. */
+export interface StaffPreferences {
+  tableDensity: 'comfortable' | 'compact'
+  catalogueView: 'grid' | 'list'
+  circulationTab: 'ACTIVE' | 'OVERDUE' | 'RETURNED' | 'LOST' | 'ALL'
+  dashboardRange: '7' | '30' | '90' | '365'
+  mutedAlerts: StaffAlertType[]
+  reduceMotion: boolean
+  largerText: boolean
+}
+
 /** `personal` is everything that isn't a staff alert. */
 export type NotificationCategory = 'personal' | StaffAlertType
 

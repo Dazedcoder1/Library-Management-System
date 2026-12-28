@@ -68,14 +68,14 @@ function id(v: string | null): number | null {
 }
 
 /** Reads the filters from the page address, ignoring anything that isn't a value the page offers. */
-export function readFilters(params: URLSearchParams): TransactionFilters {
+export function readFilters(params: URLSearchParams, defaultTab: LoanFilter = 'ACTIVE'): TransactionFilters {
   const pick = <T extends string>(v: string | null, options: { value: T }[], fallback: T) => options.find((o) => o.value === v)?.value ?? fallback
   const size = Number(params.get('size'))
   const page = Number(params.get('page'))
   const day = (v: string | null) => (v !== null && DAY.test(v) ? v : '')
   const condition = CONDITIONS.find((c) => c.value === params.get('condition'))?.value ?? null
   return {
-    tab: pick(params.get('tab'), TABS, 'ACTIVE'),
+    tab: pick(params.get('tab'), TABS, defaultTab),
     q: params.get('q') ?? '',
     sort: pick(params.get('sort'), SORTS, ''),
     dates: pick(params.get('dates'), DATE_FIELDS, 'checkedOut'),

@@ -55,7 +55,7 @@ export const staffNav: StaffNavGroup[] = [
       { to: '/fines', label: 'Fines and payments', icon: Receipt, key: 'f' },
       { to: '/reports', label: 'Reports', icon: BarChart3, key: 'p' },
       { to: '/notifications', label: 'Notifications', icon: BellRing, key: 'n' },
-      { to: '/settings', label: 'Settings', icon: Settings, key: 's', admin: true },
+      { to: '/settings', label: 'Settings', icon: Settings, key: 's' },
     ],
   },
   {

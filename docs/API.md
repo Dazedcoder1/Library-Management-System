@@ -316,6 +316,15 @@ Staff alert types, and when they are sent:
 
 Alerts name members by library card only. Whoever did the thing doesn't get the alert about it. Each alert has a key, so the same alert never reaches anyone twice.
 
+## Staff preferences
+
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| GET | `/me/preferences` | staff | → `StaffPreferences` (the defaults until something is saved) |
+| PUT | `/me/preferences` | staff | any of the fields below; the rest keep their values → `StaffPreferences` |
+
+`StaffPreferences`: `{ tableDensity: "comfortable"|"compact", catalogueView: "grid"|"list", circulationTab: "ACTIVE"|"OVERDUE"|"RETURNED"|"LOST"|"ALL", dashboardRange: "7"|"30"|"90"|"365", mutedAlerts: StaffAlertType[], reduceMotion, largerText }`. A muted alert kind is not sent to that person; `STAFF_ANNOUNCE` can't be muted. Lending rules stay in the admin-only `/settings`.
+
 ## Dashboard (staff)
 
 `GET /dashboard` →

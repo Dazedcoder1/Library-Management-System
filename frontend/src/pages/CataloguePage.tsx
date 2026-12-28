@@ -1,3 +1,4 @@
+import { usePreferences } from '../hooks/preferences'
 import { ScanButton } from '../components/ScanButton'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -228,9 +229,14 @@ export function CataloguePage() {
   const { isStaff } = useAuth()
   const toast = useToast()
   const [params, setParams] = useSearchParams()
+  const { prefs, loaded: prefsLoaded } = usePreferences()
   const [view, setView] = useState<'grid' | 'list'>(() =>
     (typeof localStorage !== 'undefined' && localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'grid'),
   )
+  // Staff who haven't picked a view on this device start from the one in their preferences.
+  useEffect(() => {
+    if (isStaff && prefsLoaded && typeof localStorage !== 'undefined' && localStorage.getItem(VIEW_KEY) === null) setView(prefs.catalogueView)
+  }, [isStaff, prefsLoaded, prefs.catalogueView])
   const [showFilters, setShowFilters] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
   const [search, setSearch] = useState(params.get('q') ?? '')

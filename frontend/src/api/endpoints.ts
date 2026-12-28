@@ -1,5 +1,6 @@
 import { http, request, type Query } from './client'
 import type {
+  StaffPreferences,
   NotificationCategory,
   NotificationCounts,
   HoldSummary,
@@ -285,6 +286,11 @@ export const notificationsApi = {
     http.get<Page<AppNotification>>('/notifications/history', { ...query, unread: query.unread ? 'true' : undefined }),
   counts: () => http.get<NotificationCounts>('/notifications/counts'),
   announce: (body: { title: string; message: string }) => http.post<{ sent: number }>('/staff/announcements', body),
+}
+
+export const preferencesApi = {
+  get: () => http.get<StaffPreferences>('/me/preferences'),
+  save: (body: Partial<StaffPreferences>) => http.put<StaffPreferences>('/me/preferences', body),
 }
 
 export const dashboardApi = {

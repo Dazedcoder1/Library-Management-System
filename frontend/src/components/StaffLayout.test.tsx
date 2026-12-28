@@ -58,7 +58,7 @@ describe('staff navigation model', () => {
   it('lists the workspace sections in the plan order', () => {
     const workspace = visibleStaffNav(librarian)[0]
     expect(workspace.items.map((i) => i.label)).toEqual([
-      'Overview', 'Circulation desk', 'Book inventory', 'Manage copies', 'Members', 'Reservations', 'Fines and payments', 'Reports', 'Notifications',
+      'Overview', 'Circulation desk', 'Book inventory', 'Manage copies', 'Members', 'Reservations', 'Fines and payments', 'Reports', 'Notifications', 'Settings',
     ])
     const all = visibleStaffNav(admin).flatMap((g) => g.items.map((i) => i.label))
     expect(all).toContain('Settings')
@@ -68,7 +68,6 @@ describe('staff navigation model', () => {
 
   it('hides admin pages and the switched-off AI librarian from librarians', () => {
     const all = visibleStaffNav(librarian).flatMap((g) => g.items.map((i) => i.label))
-    expect(all).not.toContain('Settings')
     expect(all).not.toContain('Admin portal')
     expect(all).not.toContain('Ask a librarian')
     expect(visibleStaffNav(librarian).map((g) => g.label)).toEqual(['Workspace', 'For you'])
@@ -78,7 +77,8 @@ describe('staff navigation model', () => {
     expect(sectionFor('/books/12/edit', librarian)?.item.label).toBe('Book inventory')
     expect(sectionFor('/members/4', librarian)?.item.label).toBe('Members')
     expect(sectionFor('/membersx', librarian)).toBeNull()
-    expect(sectionFor('/settings', librarian)).toBeNull()
+    expect(sectionFor('/settings', librarian)?.item.label).toBe('Settings')
+    expect(sectionFor('/admin', librarian)).toBeNull()
     expect(subPageLabel('/books/new')).toBe('Add a book')
     expect(subPageLabel('/members/4')).toBe('Member details')
     expect(subPageLabel('/members')).toBeNull()
@@ -87,7 +87,9 @@ describe('staff navigation model', () => {
   it('maps shortcut letters only to pages the person may open', () => {
     expect(shortcutFor('m', librarian)?.to).toBe('/members')
     expect(shortcutFor('C', librarian)?.to).toBe('/circulation')
-    expect(shortcutFor('s', librarian)).toBeNull()
+    expect(shortcutFor('s', librarian)?.to).toBe('/settings')
+    expect(shortcutFor('a', librarian)).toBeNull()
+    expect(shortcutFor('a', admin)?.to).toBe('/admin')
     expect(shortcutFor('s', admin)?.to).toBe('/settings')
     expect(shortcutFor('z', admin)).toBeNull()
   })
@@ -102,7 +104,8 @@ describe('staff layout', () => {
     expect(within(sidebar).getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page')
     expect(within(sidebar).getByRole('link', { name: 'Circulation desk' })).toHaveAttribute('href', '/circulation')
     expect(within(sidebar).getByRole('link', { name: 'Reservations' })).toHaveAttribute('href', '/holds')
-    expect(within(sidebar).queryByRole('link', { name: 'Settings' })).not.toBeInTheDocument()
+    expect(within(sidebar).getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings')
+    expect(within(sidebar).queryByRole('link', { name: 'Admin portal' })).not.toBeInTheDocument()
   })
 
   it('collapses the sidebar to icons, keeps the names for screen readers, and remembers the choice', async () => {

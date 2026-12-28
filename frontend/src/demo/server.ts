@@ -45,7 +45,7 @@ interface State {
   passwords: Record<string, string>
   progress: ProgressE[]; favorites: FavoriteE[]
   highlights: HighlightE[]; readingDays: Record<number, string[]>; challenges: ChallengeE[]
-  payments: PaymentE[]
+  payments: PaymentE[]; preferences: Record<number, Partial<StaffPrefs>>
 }
 
 const DEMO_PASSWORDS: Record<string, string> = {
@@ -119,6 +119,7 @@ function freshState(now = Date.now()): State {
     readingDays: {},
     challenges: [sampleChallenge()],
     payments: [],
+    preferences: {},
   }
 }
 
@@ -215,6 +216,7 @@ function db(): State {
   state.readingDays ??= {}
   state.challenges ??= [sampleChallenge()]
   state.payments ??= []
+  state.preferences ??= {}
   return state
 }
 
@@ -327,13 +329,20 @@ function notify(userId: number, type: string, title: string, message: string, li
   s.notifications.push({ id: nextId(s.notifications), userId, type, title, message, link, isRead: false, createdAt: Date.now() })
 }
 
+interface StaffPrefs {
+  tableDensity: 'comfortable' | 'compact'; catalogueView: 'grid' | 'list'; circulationTab: 'ACTIVE' | 'OVERDUE' | 'RETURNED' | 'LOST' | 'ALL'
+  dashboardRange: '7' | '30' | '90' | '365'; mutedAlerts: string[]; reduceMotion: boolean; largerText: boolean
+}
+const DEFAULT_PREFS: StaffPrefs = { tableDensity: 'comfortable', catalogueView: 'grid', circulationTab: 'ACTIVE', dashboardRange: '30', mutedAlerts: [], reduceMotion: false, largerText: false }
+const prefsOf = (userId: number): StaffPrefs => ({ ...DEFAULT_PREFS, ...(db().preferences[userId] ?? {}) })
+
 const STAFF_ALERTS = ['STAFF_OVERDUE', 'STAFF_HOLD_REQUEST', 'STAFF_AWAITING', 'STAFF_EXPIRING', 'STAFF_INVENTORY', 'STAFF_DAMAGED', 'STAFF_LOST', 'STAFF_PAYMENT', 'STAFF_ANNOUNCE']
 
 /** Sends one alert to every active librarian and admin except `except`, once per key, like the server. */
 function alertStaff(type: string, title: string, message: string, link: string | null, key: string, except: number | null = null) {
   const s = db()
   let sent = 0
-  for (const u of s.users.filter((u) => isStaff(u) && u.status === 'ACTIVE' && u.id !== except)) {
+  for (const u of s.users.filter((u) => isStaff(u) && u.status === 'ACTIVE' && u.id !== except && !prefsOf(u.id).mutedAlerts.includes(type))) {
     if (s.notifications.some((n) => n.userId === u.id && n.dedupeKey === key)) continue
     s.notifications.push({ id: nextId(s.notifications), userId: u.id, type, title, message, link, isRead: false, createdAt: Date.now(), dedupeKey: key })
     sent++
@@ -2365,6 +2374,37 @@ on('POST', '/notifications/:id/read', (ctx, id) => {
   if (!n) throw notFound('Notification')
   n.isRead = true
   return NO_CONTENT
+})
+
+// staff preferences
+const PREF_CHOICES: Record<string, readonly string[]> = {
+  tableDensity: ['comfortable', 'compact'], catalogueView: ['grid', 'list'], circulationTab: ['ACTIVE', 'OVERDUE', 'RETURNED', 'LOST', 'ALL'], dashboardRange: ['7', '30', '90', '365'],
+}
+on('GET', '/me/preferences', (ctx) => prefsOf(requireStaff(ctx).id))
+on('PUT', '/me/preferences', (ctx) => {
+  const v = requireStaff(ctx)
+  const next: StaffPrefs = prefsOf(v.id)
+  for (const [key, choices] of Object.entries(PREF_CHOICES)) {
+    const value = ctx.body[key]
+    if (value === undefined || value === null) continue
+    if (!choices.includes(String(value))) throw badRequest(UNREADABLE)
+    ;(next as unknown as Record<string, unknown>)[key] = value
+  }
+  for (const key of ['reduceMotion', 'largerText'] as const) {
+    const value = ctx.body[key]
+    if (value === undefined || value === null) continue
+    if (typeof value !== 'boolean') throw badRequest(UNREADABLE)
+    next[key] = value
+  }
+  if (ctx.body.mutedAlerts !== undefined && ctx.body.mutedAlerts !== null) {
+    const muted = ctx.body.mutedAlerts
+    if (!Array.isArray(muted) || muted.some((a) => typeof a !== 'string' || a === 'STAFF_ANNOUNCE' || !STAFF_ALERTS.includes(a))) {
+      throw badRequest('Announcements from an admin always arrive, and other alert kinds must be ones the library sends.')
+    }
+    next.mutedAlerts = STAFF_ALERTS.filter((a) => muted.includes(a))
+  }
+  db().preferences[v.id] = next
+  return next
 })
 
 // dashboard and settings

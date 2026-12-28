@@ -1,3 +1,4 @@
+import { usePreferenceEffects } from '../hooks/preferences'
 import { useQuery } from '@tanstack/react-query'
 import { librarianApi } from '../api/endpoints'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -339,6 +340,7 @@ function Announcement() {
 }
 
 export function Layout() {
+  usePreferenceEffects()
   const { user, isStaff } = useAuth()
   const access = useNavAccess()
   const navigate = useNavigate()
