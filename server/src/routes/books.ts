@@ -387,7 +387,7 @@ export function quote(value: string | null | undefined): string {
   if (value === null || value === undefined) return ''
   let s = value
   // Guard against spreadsheet formula injection when the file is opened in Excel or Sheets.
-  if (s !== '' && '=+-@'.includes(s[0])) s = "'" + s
+  if (s !== '' && '=+-@\t\r'.includes(s[0])) s = "'" + s
   if (/[",\n\r]/.test(s)) return '"' + s.replace(/"/g, '""') + '"'
   return s
 }

@@ -38,6 +38,17 @@ export function createApp(deps: Deps) {
     maxAge: 3600,
   }))
 
+  // Safe defaults for every answer: no sniffing file types, no framing, no referrer sent on, and personal data not
+  // kept in shared caches. A route that sets its own Cache-Control (book files, covers) keeps it.
+  app.use('*', async (c, next) => {
+    await next()
+    c.header('X-Content-Type-Options', 'nosniff')
+    c.header('X-Frame-Options', 'DENY')
+    c.header('Referrer-Policy', 'no-referrer')
+    c.header('Cross-Origin-Resource-Policy', 'cross-origin')
+    if (!c.res.headers.has('Cache-Control')) c.header('Cache-Control', 'no-store')
+  })
+
   app.onError((err, c) => {
     if (err instanceof ApiException) {
       return c.json(errorBody(err.status, err.message, err.fieldErrors), err.status as 400)

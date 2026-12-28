@@ -1,5 +1,6 @@
 import type { Deps } from './context'
 import { alertStaff, loadSettings, notify, record, releaseCopy } from './model'
+import { pruneAttempts } from './limits'
 import { resumeTexts } from './texts'
 import { plusDays } from './time'
 
@@ -108,6 +109,7 @@ async function finish(deps: Deps, expired: number, pickupReminders: number) {
   })
 
   const reminders = pickupReminders + loanReminders
+  await pruneAttempts(deps.db, deps.now())
   const textsResumed = await resumeTexts(deps)
   if (expired > 0 || reminders > 0) console.log(`Housekeeping: ${expired} holds expired, ${reminders} reminders sent`)
   return { expired, reminders, textsResumed }

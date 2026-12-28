@@ -6,6 +6,7 @@ import { ApiException, badRequest, conflict, forbidden } from '../errors'
 import type { AppEnv } from '../http'
 import { deps, readJson, signedIn } from '../http'
 import { loadSettings, record, userById } from '../model'
+import { checkLimit, clearAttempts, clientAddress, noteAttempt } from '../limits'
 import { prepare } from '../startup'
 import { Check, blankToNull } from '../validate'
 
@@ -20,6 +21,8 @@ export function authRoutes(app: Hono<AppEnv>) {
     const password = v.str('password', PASSWORD)
     const phone = v.str('phone', { max: 30 })
     v.done()
+    const address = clientAddress(c)
+    await checkLimit(db, 'register', address, now())
     const { secret } = await prepare(deps(c))
     const user = await db.tx(async (t) => {
       if (!(await loadSettings(t)).allowRegistration) {
@@ -29,6 +32,7 @@ export function authRoutes(app: Hono<AppEnv>) {
       await record(t, u, 'REGISTERED', 'joined the library', now(), { type: 'MEMBER', id: u.id })
       return u
     })
+    await noteAttempt(db, 'register', address, now())
     return c.json(await authResponse(db, user, secret, config.jwtTtlHours, now()), 201)
   })
 
@@ -68,10 +72,18 @@ export function authRoutes(app: Hono<AppEnv>) {
     const email = v.str('email', { required: 'Enter your email', email: 'Enter a valid email' })
     const password = v.str('password', { required: 'Enter your password' })
     v.done()
-    const user = await one<User>(db, 'select * from users where lower(email) = $1', [email!.trim().toLowerCase()])
+    const address = clientAddress(c)
+    const key = email!.trim().toLowerCase()
+    const at = now()
+    await checkLimit(db, 'signInEmail', key, at)
+    await checkLimit(db, 'signInAddress', address, at)
+    const user = await one<User>(db, 'select * from users where lower(email) = $1', [key])
     if (!user || !(await passwordMatches(password!, user.password_hash))) {
+      await noteAttempt(db, 'signInEmail', key, at)
+      await noteAttempt(db, 'signInAddress', address, at)
       throw new ApiException(401, "That email and password don't match.")
     }
+    await clearAttempts(db, 'signInEmail', key)
     const { secret } = await prepare(deps(c))
     return c.json(await authResponse(db, user, secret, config.jwtTtlHours, now()))
   })
