@@ -281,7 +281,7 @@ docs/screenshots/        pictures used in this README
 
 ## Roadmap
 
-The librarian workspace is being built in steps, one pull request each. Done so far: staff navigation, the Overview dashboard, the circulation desk, renewals, transaction history, receipts, barcode scanning, inventory, ISBN lookup, members, reservations, fines and payments, reports, the staff notification centre, staff settings, a security review and a speed pass. Next come the remaining tests and a final pass over the brief.
+The librarian workspace is being built in steps, one pull request each. Done so far: staff navigation, the Overview dashboard, the circulation desk, renewals, transaction history, receipts, barcode scanning, inventory, ISBN lookup, members, reservations, fines and payments, reports, the staff notification centre, staff settings, a security review, a speed pass and the remaining workflow tests. Last comes a final pass over the brief.
 
 ## History
 
